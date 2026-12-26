@@ -8,12 +8,11 @@ const EASE = 'cubic-bezier(.22,1,.36,1)';
 let viewKey = 'bench', scrollAt = {};
 // where a screen sits, so the slide goes the right way
 const TABS = { bench: 0, parts: 1, projects: 2, tools: 3 };
-const keyOf = () => page === 'parts' ? `parts:${tab}:${cat || ''}` : page === 'tools' && arranging !== null ? 'tools:arrange:' + arranging : page;
+const keyOf = () => page === 'projects' && folderOpen !== null ? 'projects:' + folderOpen : page === 'parts' ? `parts:${tab}:${cat || ''}` : page === 'tools' && arranging !== null ? 'tools:arrange:' + arranging : page;
 const depth = k => k.split(':').filter((x, i) => i !== 1 || !k.startsWith('parts')).filter(Boolean).length;
 function direction(from, to) {
   const a = from.split(':'), b = to.split(':');
   if (a[0] !== b[0]) return TABS[b[0]] > TABS[a[0]] ? 1 : -1;
-  if (a[0] === 'parts' && a[1] !== b[1]) { const n = ['all', 'own', 'want']; return n.indexOf(b[1]) > n.indexOf(a[1]) ? 1 : -1; }
   return depth(to) > depth(from) ? 1 : -1;
 }
 function ghostOf(el) {                       // a still copy of the old screen that slides away
@@ -56,6 +55,38 @@ function wireArrange() {
   sortable($('#sort'), keys => { if (arranging === '') DB.catOrder = keys; else (DB.partOrder ||= {})[arranging] = keys; store(); });
 }
 
+/* ---------- version 2.4: project folders and dates ---------- */
+let folderOpen = null;          // null = the Projects page, otherwise the id of the folder being looked at
+const folders = () => DB.folders ||= [];
+const folderOf = c => folders().find(f => f.id === c.folder);        // an unknown id counts as no folder
+const inFolder = id => DB.saved.filter(c => folderOf(c)?.id === id);
+// projects from before 2.4 have no date: among those, the one added last counts as newest
+const newest = list => [...list].reverse().sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function when(t) {
+  if (!t) return 'No date yet';
+  const d = new Date(t); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+}
+const folderDate = f => inFolder(f.id).reduce((m, c) => Math.max(m, c.savedAt || 0), 0) || f.made;
+const folderChoices = picked => `<option value="">No folder</option>` + folders().map(f => `<option value="${f.id}"${f.id === picked ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
+function newFolder() {
+  sheet(`<h3>New folder</h3><input id="fn" placeholder="Folder name" maxlength="40"><div class="bar"><button class="primary" id="ok">Make folder</button><button data-close>Cancel</button></div>`, { ok: () => {
+    const name = $('#fn').value.trim(); if (!name) return toast('Type a name for the folder.'); if (folders().some(f => f.name === name)) return toast('You already have a folder with that name.');
+    folders().push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, made: Date.now() }); store(); closeSheet(); render();
+  } });
+  $('#fn').focus();
+}
+function refile(i) {
+  const c = DB.saved[i];
+  sheet(`<h3>Move "${esc(c.name)}"</h3><div class="bar"><select id="fo">${folderChoices(folderOf(c)?.id)}</select></div>${folders().length ? '' : '<p class="dim">You have no folders yet. Make one with "+ New folder".</p>'}<div class="bar"><button class="primary" id="ok">Move</button><button data-close>Cancel</button></div>`, { ok: () => {
+    const to = $('#fo').value; to ? c.folder = to : delete c.folder; store(); closeSheet(); render();
+  } });
+}
+function dropFolder(id) {
+  const f = folders().find(x => x.id === id);
+  confirmDelete(f.name, () => { inFolder(id).forEach(c => delete c.folder); DB.folders = folders().filter(x => x !== f); folderOpen = null; store(); render(); }, 'The projects inside are kept.');
+}
+
 /* Parts I want: the shopping list, edited by hand. Keys are "name" or "name@value", like owned parts. */
 const wanted = () => DB.want ||= {};
 function wantHTML() {
@@ -74,8 +105,36 @@ function caps(root) {
   root.querySelectorAll('h1,h2,h3,b,button,em,small,p.dim,.sub,svg text').forEach(el => el.childNodes.forEach(n => { if (n.nodeType === 3) { const t = capWords(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } }));
 }
 
-/* Clear keeps a copy in Projects. Delete does not. Both can be undone. */
+/* Nothing goes into Projects unless Save is pressed. */
 const content = c => JSON.stringify([c.parts, c.wires]);
+// is there work on the bench that would be lost?
+const dirty = () => { const c = DB.cur, s = DB.saved.find(x => x.name === c.origin); return (c.parts.length || c.wires.length) > 0 && (s ? c.name !== s.name || content(c) !== content(s) : content(c) !== (c.base ?? content(newBoard()))); };
+// tells one bench from another, so Undo knows whether it is stepping back within the same circuit
+const newId = () => Date.now() + Math.random();
+const saveState = () => dirty() ? 'Not Saved' : DB.cur.origin ? 'Saved' : 'New';
+const freeName = (name, skip = -1) => { const used = n => DB.saved.some((c, i) => i !== skip && c.name === n); if (!used(name)) return name; let k = 2; while (used(`${name} (${k})`)) k++; return `${name} (${k})`; };
+function putSaved(i, then) {
+  DB.cur.origin = DB.cur.name; DB.cur.base = content(DB.cur);
+  const copy = clone(DB.cur); delete copy.base; delete copy.uid; delete copy.kept; copy.savedAt = Date.now();
+  // where an existing project lives is decided by its saved record, which may have been moved since it was opened
+  const folder = i < 0 ? DB.cur.folder : DB.saved[i].folder; folder ? copy.folder = DB.cur.folder = folder : (delete copy.folder, delete DB.cur.folder);
+  i < 0 ? DB.saved.push(copy) : DB.saved[i] = copy;
+  store(); closeSheet(); render(); toast(`Saved in Projects as "${capWords(copy.name)}".`); then?.();
+}
+// the project this bench came from is updated in place; a new one asks for a name and never replaces another
+function save(then) {
+  const i = DB.cur.origin === undefined ? -1 : DB.saved.findIndex(c => c.name === DB.cur.origin);
+  if (i >= 0) { DB.cur.name = freeName(DB.cur.name, i); return putSaved(i, then); }
+  sheet(`<h3>Save circuit</h3><input id="nm" value="${esc(freeName(DB.cur.name))}" maxlength="40">${folders().length ? `<div class="bar"><span>Folder</span><select id="fo" style="flex:1;width:auto">${folderChoices(DB.cur.folder)}</select></div>` : ''}<div class="bar"><button class="primary" id="ok">Save</button><button data-close>Cancel</button></div>`, { ok: () => {
+    const name = $('#nm').value.trim() || 'My circuit', same = DB.saved.find(c => c.name === name);
+    if (same) return toast(`That name is already used${folderOf(same) ? ' in the folder ' + folderOf(same).name : ''}.`);
+    DB.cur.name = name; if ($('#fo')) DB.cur.folder = $('#fo').value || undefined; putSaved(-1, then);
+  } });
+}
+function guard(go) {
+  if (!dirty()) return go();
+  sheet(`<h3>Save your changes first?</h3><p class="dim">"${esc(DB.cur.name)}" is not saved. If you don't save it, it is not kept.</p><div class="bar"><button class="primary" id="gsave">Save</button><button class="danger" id="gskip">Don't save</button><button data-close>Cancel</button></div>`, { gsave: () => { closeSheet(); save(go); }, gskip: () => { closeSheet(); go(); } });
+}
 function keepCopy() {
   const c = DB.cur; if (!c.parts.length && !c.wires.length) return null;
   let i = DB.saved.findIndex(s => s.name === c.name);
@@ -90,20 +149,22 @@ function keepIfNew() {
   if (![newBoard(), ...STARTERS.map(starterState), ...DB.saved].some(same) && c.kept !== content(c)) keepCopy();
 }
 function freshBench() {
-  keepIfNew();
+  // once, when coming from 2.2 or older: those promised to keep the last bench, so keep it
+  if (!DB.manual) { keepIfNew(); DB.manual = true; }
+  ampPart = null; ohmPair = []; meterKind = 'V';
   DB.cur = newBoard(); undo = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = [];
-  arranging = null; cat = null; query = ''; page = 'bench'; closeSheet(); movePill(0); store(); render(); fit();
+  arranging = null; folderOpen = null; cat = null; query = ''; page = 'bench'; closeSheet(); movePill(0); store(); render(); fit();
 }
-function newProject() { keepIfNew(); loadCircuit(newBoard()); }
+function newProject() { guard(() => loadCircuit(newBoard())); }
 /* no answer in 3 seconds keeps it */
-function confirmDelete(name, yes) {
-  sheet(`<h3>Delete "${esc(name)}"?</h3><p>Are you sure you want to delete this?</p><div class="bar"><button class="danger" id="yes">Yes, delete</button><button data-close>Keep</button></div><div class="timer"><i></i></div><small>No answer in 3 seconds keeps it.</small>`, { yes: () => { closeSheet(); yes(); } });
+function confirmDelete(name, yes, note = '') {
+  sheet(`<h3>Delete "${esc(name)}"?</h3><p>Are you sure you want to delete this? ${note}</p><div class="bar"><button class="danger" id="yes">Yes, delete</button><button data-close>Keep</button></div><div class="timer"><i></i></div><small>No answer in 3 seconds keeps it.</small>`, { yes: () => { closeSheet(); yes(); } });
   const mine = $('#sheet'); setTimeout(() => { if (mine.id === 'sheet') closeSheet(); }, 3000); // a closed sheet loses its id
 }
-function emptyBench() { DB.cur = blank(); powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = []; store(); render(); fit(); }
+function emptyBench() { DB.cur = blank(); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = []; store(); render(); fit(); }
 function clearBench() {
   if (!DB.cur.parts.length && !DB.cur.wires.length) return toast('The board is already empty.');
-  snap(); const name = keepCopy(); emptyBench(); toast(`Saved in Projects as "${capWords(name)}" and cleared.`);
+  guard(() => { snap(); emptyBench(); toast('Cleared. Undo brings it back.'); });
 }
 function deleteBench() {
   if (!DB.cur.parts.length && !DB.cur.wires.length) return toast('The board is already empty.');

@@ -43,7 +43,7 @@ const MODELS = {
       junctionStamp(s, a, k, m, 'f', isat(.7, .01, 1.5), 1.5);
       const r = s.v(k, a) - P(p).vz; if (r > 0) { s.g(k, a, .2); s.i(a, k, P(p).vz * .2); }
     },
-    after: (s, [a, k], p, m, inf) => { const r = s.v(k, a), iz = Math.max(0, (r - P(p).vz) * .2); inf.i = iz; if (iz * r > P(p).watt) return `The zener takes ${(iz * r).toFixed(2)} W, above its ${P(p).watt} W rating. Add a series resistor.`; }
+    after: (s, [a, k], p, m, inf) => { const r = s.v(k, a), iz = Math.max(0, (r - P(p).vz) * .2); inf.i = r < 0 ? isat(.7, .01, 1.5) * (Math.exp(Math.min(-r / (1.5 * VT), 80)) - 1) : iz; if (iz * r > P(p).watt) return `The zener takes ${(iz * r).toFixed(2)} W, above its ${P(p).watt} W rating. Add a series resistor.`; }
   },
   bjt: {   // pins named by def.pins; Ebers-Moll
     stamp: (s, n, p, m) => {

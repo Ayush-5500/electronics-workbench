@@ -1,7 +1,13 @@
 package app.workbench;
 
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.provider.MediaStore;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
@@ -21,6 +27,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final int SAVE = 1, OPEN = 2;
     private WebView web;
+    private final ExecutorService files = Executors.newSingleThreadExecutor();
     private boolean left; // closed with Back, so the next start plays the opening again
 
     @Override protected void onCreate(Bundle saved) {
@@ -67,6 +74,32 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void backup(final String text) {
         keep("pending-backup", text); // survives if Android closes us while the file picker is open
         runOnUiThread(() -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).putExtra(Intent.EXTRA_TITLE, "workbench-backup.json").setType("application/json"), SAVE));
+    }
+
+    /** The automatic copy in Download/Workbench, rewritten whenever something saved changes. Needs Android 10. */
+    @JavascriptInterface public void auto(final String text) {
+        if (Build.VERSION.SDK_INT >= 29) files.execute(() -> writeAuto(text));
+    }
+
+    private void writeAuto(String text) {
+        SharedPreferences p = getSharedPreferences("page", MODE_PRIVATE);
+        String at = p.getString("auto-uri", null);
+        if (at != null && write(Uri.parse(at), text)) return;
+        try { // first time, or the file was deleted
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, "workbench-auto-backup.json");
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Workbench");
+            Uri made = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (made != null && write(made, text)) p.edit().putString("auto-uri", made.toString()).commit();
+        } catch (Exception e) {
+            Log.w("Workbench", "automatic backup", e);
+        }
+    }
+
+    private boolean write(Uri uri, String text) {
+        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) { out.write(text.getBytes("UTF-8")); return true; }
+        catch (Exception e) { return false; }
     }
 
     @JavascriptInterface public void restore() {

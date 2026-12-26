@@ -9,7 +9,11 @@ A virtual electronics workbench for Android. Place parts on a breadboard, wire t
 - Breadboard with a circuit simulator: LEDs light, meters read, and burn warnings appear before something would fry.
 - About 1,700 parts (counting value and size variants), with a picture and pin rows for each.
 - Parts I Own and Parts I Want lists.
-- Ready-made starter circuits, saved projects, and backup to a file.
+- Tap a hole to light up everything joined to it; wire colours are picked from what each wire connects.
+- Meter for voltage, current and resistance, and a short card on every part with the usual mistake.
+- Ready-made starter circuits and saved projects with folders and dates.
+- Backup to a file, plus an automatic copy in Download/Workbench (Android 10 or newer). Keep your own file backup too: the test for the automatic one does not pass every time.
+- Only what you press Save on is kept: each open starts with a fresh bench.
 - "Build it for real": step-by-step wiring of the circuit on the bench.
 - Calculators, pin maps and a signal graph.
 
@@ -29,7 +33,7 @@ Needs Node.js, a JDK and the Android SDK (no Gradle).
 cd app
 node build.js
 node src/test.js
-powershell -File android/build.ps1 -VersionCode 3 -VersionName 2.1 -Private <folder with your own workbench.jks and password.txt>
+powershell -File android/build.ps1 -VersionCode 6 -VersionName 2.4 -Private <folder with your own workbench.jks and password.txt>
 ```
 
-The source here is version 2.1.
+The source here is version 2.4.
