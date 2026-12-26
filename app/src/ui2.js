@@ -13,7 +13,6 @@ const depth = k => k.split(':').filter((x, i) => i !== 1 || !k.startsWith('parts
 function direction(from, to) {
   const a = from.split(':'), b = to.split(':');
   if (a[0] !== b[0]) return TABS[b[0]] > TABS[a[0]] ? 1 : -1;
-  if (a[0] === 'parts' && a[1] !== b[1]) { const n = ['all', 'own', 'want']; return n.indexOf(b[1]) > n.indexOf(a[1]) ? 1 : -1; }
   return depth(to) > depth(from) ? 1 : -1;
 }
 function ghostOf(el) {                       // a still copy of the old screen that slides away

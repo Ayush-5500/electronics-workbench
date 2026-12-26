@@ -159,7 +159,7 @@ document.addEventListener('click', e => {
   if ('fix' in d) return addResistor(+d.fix);
   if ('own' in d) { const n = (DB.owned[d.own] || 0) + +d.by; n > 0 ? DB.owned[d.own] = Math.min(999, n) : delete DB.owned[d.own]; store(); return render(); }
   if ('drop' in d) return confirmDelete(DB.saved[+d.drop].name, () => { const [gone] = DB.saved.splice(+d.drop, 1); if (content(gone) === content(DB.cur)) DB.cur.kept = content(gone); store(); render(); }); // or the bench would put it back next time
-  if ('tab' in d) { tab = d.tab; cat = null; query = ''; return render(); }
+  if ('tab' in d) { tab = d.tab; cat = null; query = ''; viewKey = keyOf(); return render(); }
   if ('cat' in d) { cat = d.cat || null; return render(); }
   if ('newown' in d) return ownSheet();
   if ('want' in d) { const n = (wanted()[d.want] || 0) + +d.by; n > 0 ? wanted()[d.want] = Math.min(999, n) : delete wanted()[d.want]; store(); return render(); }

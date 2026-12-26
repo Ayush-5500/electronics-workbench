@@ -95,3 +95,26 @@ for (const d of PARTS) {
 assert.deepStrictEqual(CATS.map(c => c[0]).slice(0, 4), ['boards', 'sensors', 'transistors', 'displays']);
 assert(PARTS.filter(d => d.cat === 'gps').length >= 18);
 console.log('pictures ok', PARTS.length);
+
+// plugging boards and modules into the breadboard
+const S = require('./seat.js'), { netName: net } = require('./engine.js');
+let seatable = 0;
+for (const d of PARTS.filter(d => d.shape === 'mod')) {
+  const spec = S.seatSpec(d, ART.layout(d)); if (!spec) continue; seatable++;
+  let places = 0;
+  for (const c of 'abcdefghij') for (let r = 1; r <= S.ROWS; r++) {
+    const h = S.seatHoles(spec, { c, r }); if (!h) continue; places++;
+    assert(h.every(t => /^[a-j]([1-9]|[1-3]\d|40)$/.test(t)), d.name + ' off the board ' + h);
+    assert.strictEqual(new Set(h.map(net)).size, d.pins.length, d.name + ' joins its own pins ' + h);
+  }
+  assert(places, d.name + ' fits nowhere');
+}
+assert(seatable > 150, 'seatable ' + seatable);
+const big = BYID['ESP32 DevKit 38-pin'], es = S.seatSpec(big, ART.layout(big)), eh = S.seatHoles(es, { c: 'b', r: 3 });
+assert.deepStrictEqual(['3V3', 'EN', '5V', 'GND2', '23', 'CLK'].map(n => eh[big.pins.indexOf(n)]), ['b3', 'b4', 'b21', 'i3', 'i4', 'i21']);
+const us = BYID['HC-SR04 distance'], us1 = S.seatSpec(us, ART.layout(us));
+assert.deepStrictEqual(S.seatHoles(us1, S.findSeat(us1, 100, 210, new Set(), [])), ['c9', 'c10', 'c11', 'c12']);
+assert.notStrictEqual(S.seatHoles(us1, S.findSeat(us1, 100, 210, new Set(['c10']), []))[1], 'c10');
+assert.strictEqual(S.findSeat(us1, 420, 210, new Set(), []), null, 'beside the board it stays free');
+for (const n of ['5V bench supply', 'SG90 servo', 'Arduino Uno R3', 'L298N motor driver']) assert.strictEqual(S.seatSpec(BYID[n], ART.layout(BYID[n])), null, n + ' must not plug in');
+console.log('plug-in ok', seatable);

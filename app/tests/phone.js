@@ -1,6 +1,6 @@
 // node tests/phone.js <picture folder>   The real APK on the virtual phone "wbtest" (port 5590), never on a real phone.
 const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), assert = require('assert');
-const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.1.apk'), OLD = path.join(__dirname, '../dist/Workbench_v2.0.apk'), out = process.argv[2];
+const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.2.apk'), OLD = path.join(__dirname, '../dist/Workbench_v2.1.apk'), out = process.argv[2];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const adb = (...a) => execFileSync(ADB, ['-s', 'emulator-5590', ...a], { maxBuffer: 1e8 }), sh = c => { try { return adb('shell', c).toString().trim(); } catch (e) { return String(e.stdout || '').trim(); } };
 const shot = n => fs.writeFileSync(path.join(out, n + '.png'), adb('exec-out', 'screencap', '-p'));
@@ -32,7 +32,7 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
   assert(adb('emu', 'avd', 'name').toString().startsWith('wbtest'), 'port 5590 is not my virtual phone');
   fs.mkdirSync(out, { recursive: true });
   if (!process.env.ONLY || /installs over/.test(process.env.ONLY)) { sh('pm uninstall ' + PKG); adb('install', OLD); } adb('logcat', '-c'); let old; if (process.env.ONLY && !/installs over/.test(process.env.ONLY)) { sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); }
-  await ok('version 2.1 installs over version 2.0 and keeps the work', async () => {
+  await ok('version 2.2 installs over version 2.1 and keeps the work', async () => {
     sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); await wait(800);
     old = await js(`DB.cur = starterState(STARTERS[0]); DB.cur.wires.push(['a20', 'a25']); DB.saved = [{ ...starterState(STARTERS[2]), name: 'My rover' }]; DB.owned = { 'HC-SR04 distance': 3, 'Carbon film resistor ¼W@1000': 8 }; store(); JSON.stringify([DB.cur, DB.saved, DB.owned])`);
     ws.close(); sh('am force-stop ' + PKG); adb('install', '-r', APK); sh(`am start -W -n ${PKG}/.MainActivity`); await connect();
@@ -146,6 +146,30 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
     await js(`DB.saved = []; DB.cur = newBoard(); store(); 0`); await plus(); assert.strictEqual(await js('DB.saved.length'), 0, 'empty board saved');
     await js(`loadCircuit(starterState(STARTERS[0])); 0`); await plus(); assert.strictEqual(await js('DB.saved.length'), 0, 'untouched starter saved');
     await js(`DB.saved = [{ ...starterState(STARTERS[0]), name: 'Gone' }]; DB.saved[0].wires.push(['a20', 'a25']); loadCircuit(DB.saved[0]); page='projects'; render(); movePill(2); 0`); await settle(); await tapOn('[data-drop="0"]'); await tapOn('#yes'); await settle(); await plus(); assert.strictEqual(await js('DB.saved.length'), 0, 'deleted project came back');
+  });
+  await ok('All / Own / Want change on the same page', async () => {
+    await js(`closeSheet(); page='parts'; tab='all'; cat=null; query=''; render(); movePill(1); 0`); await settle();
+    for (const t of ['own', 'want', 'all']) { assert.deepStrictEqual(await js(`document.querySelector('[data-tab="${t}"]').click(); [tab, !!document.querySelector('.ghost'), document.querySelector('#page').getAnimations().length]`), [t, false, 0]); }
+    await js(`cat='boards'; render(); 0`); await settle(); assert.strictEqual(await js(`document.querySelector('[data-tab="own"]').click(); !!document.querySelector('.ghost')`), false, 'from inside a group');
+  });
+  await ok('ESP32 and ultrasonic sensor plug into the holes when dragged on', async () => {
+    await js(`closeSheet(); DB.cur = newBoard(); page='bench'; mode=sel=guide=null; render(); movePill(0); view={x:-40,y:-60,w:700}; setView(); 0`); await settle();
+    const scr = (x, y) => js(`(()=>{const s=$('#stage').getBoundingClientRect(),k=s.width/view.w;return [s.x+(${x}-view.x)*k,s.y+(${y}-view.y)*k]})()`);
+    const dragMod = async (id, x, y) => { const b = await js(`(()=>{const p=partById(${id}),b=modBox(p),m=holesOf(p)?null:pinMiddle(p);return {grab:[b.x+b.w-18,b.y+b.h-14],mid:m?[p.x+m[0],p.y+m[1]]:(()=>{const q=holesOf(p).map(holeXY);return [(Math.min(...q.map(a=>a[0]))+Math.max(...q.map(a=>a[0])))/2,(Math.min(...q.map(a=>a[1]))+Math.max(...q.map(a=>a[1])))/2]})()}})()`);
+      const from = await scr(...b.grab), to = await scr(b.grab[0] + x - b.mid[0], b.grab[1] + y - b.mid[1]); await touch('touchStart', [from]); for (let i = 1; i <= 10; i++) await touch('touchMove', [[from[0] + (to[0] - from[0]) * i / 10, from[1] + (to[1] - from[1]) * i / 10]]); await touch('touchEnd', []); await wait(700); };
+    await js(`DB.cur.parts.push({id:DB.cur.seq++,part:'HC-SR04 distance',x:370,y:200,state:{}}); changed(); render(); 0`);
+    const id = await js('DB.cur.parts.at(-1).id'); await dragMod(id, 100, 210); shot('23-sensor'); const h = await js(`holesOf(partById(${id}))`); assert(h && /^c/.test(h[0]), 'not plugged in ' + h);
+    await js(`DB.cur.wires.push(['L+5', 'a' + ${JSON.stringify(h)}[0].slice(1)], ['L-5', 'a' + ${JSON.stringify(h)}[3].slice(1)]); changed(); powered=false; start(); 0`); await wait(900);
+    assert(await js(`live(${id}).on`), 'sensor not powered through its rows'); await js(`probe = 'e' + ${JSON.stringify(h)}[0].slice(1); mode='meter'; drawLive(); 0`); await wait(400); assert.match(await js(`$('#meter strong').textContent`), /^[45]\.\d\d V$/);
+    await js(`mode=null; powered=false; sim=null; render(); 0`); await dragMod(id, 440, 500); assert.strictEqual(await js(`holesOf(partById(${id}))`), null, 'did not unplug'); await tapOn('[data-undo]'); await settle(); assert.deepStrictEqual(await js(`holesOf(partById(${id}))`), h);
+    await js(`DB.cur.parts.push({id:DB.cur.seq++,part:'ESP32 DevKit 38-pin',x:370,y:20,state:{}}); changed(); render(); 0`); const e = await js('DB.cur.parts.at(-1).id'); await dragMod(e, 170, 520); shot('24-esp32');
+    const eh = await js(`holesOf(partById(${e}))`); assert(eh && /^b/.test(eh[0]) && /^i/.test(eh[19]), 'ESP32 ' + eh);
+    // zoomed far out, a tap a little off an ESP32 pin must still pick that pin, never a hidden hole under the board
+    await js(`view={x:-300,y:-100,w:1100}; setView(); mode='wire'; pending=[]; render(); 0`); await settle();
+    for (const [k, dx, dy] of [[5, 6, 5], [24, -6, 4], [2, -7, -5], [30, 8, -3]]) { const [x, y] = await js(`termXY('m${e}.${k}')`); await js(`pending=[]; 0`); await tapAt(...await scr(x + dx, y + dy)); assert.strictEqual(await js('pending[0]'), `m${e}.${k}`, 'zoomed out, pin ' + k); }
+    shot('25-zoomed-out'); await js(`mode=null; pending=[]; render(); 0`);
+    await relaunch(); assert(await js(`DB.saved.some(c => c.parts.some(p => p.part === 'ESP32 DevKit 38-pin' && p.seat))`), 'seat not saved');
+    return 'sensor ' + h[0] + '-' + h[3] + ', ESP32 ' + eh[0] + ' and ' + eh[19];
   });
   await ok('no errors in the log', async () => { const log = sh(`logcat -d -s chromium:E AndroidRuntime:E Workbench:* "*:S"`); const lines = log.split('\n').filter(l => /Uncaught|FATAL|Workbench/.test(l)); assert(!lines.length, lines[0]); });
   console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
