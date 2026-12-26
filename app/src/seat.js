@@ -25,6 +25,13 @@ function seatSpec(d, layout) {
   const n = Math.max(...rows.map(r => r.length));
   return n > 24 ? null : { span, rows, at, n };
 }
+/* the same part turned half way round: the first pin goes where the last one was */
+function turnedSpec(sp) {
+  const rows = sp.rows.map(() => []), at = ([s, i]) => [sp.span ? 1 - s : 0, sp.n - 1 - i];
+  sp.rows.forEach((row, s) => row.forEach((x, i) => { const [t, j] = at([s, i]); rows[t][j] = x; }));
+  return { ...sp, rows, at: sp.at.map(at) };
+}
+const turnPins = (d, pins) => d.shape === 'dip' ? [...pins.slice(pins.length / 2), ...pins.slice(0, pins.length / 2)] : [...pins].reverse();
 const colAt = x => STRIP.split('').find(c => COLX[c] === x);
 /* seat = {c: left column, r: first row}. The holes, in bench pin order, or null if it cannot be there. */
 function seatHoles(spec, seat) {
@@ -50,4 +57,4 @@ function findSeat(spec, x, y, taken, areas) {
   for (const [, seat] of tries) { const h = seatHoles(spec, seat); if (h && !h.some(t => taken.has(t)) && !areas.some(a => overlaps(a, seatArea(spec, seat)))) return seat; }
   return null;
 }
-if (typeof module !== 'undefined') module.exports = { G, ROWS, COLX, seatSpec, seatHoles, seatArea, findSeat };
+if (typeof module !== 'undefined') module.exports = { G, ROWS, COLX, seatSpec, turnedSpec, turnPins, seatHoles, seatArea, findSeat };

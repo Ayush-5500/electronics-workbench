@@ -27,6 +27,7 @@ const haveCount = key => { const [name, v] = ownKey(key); if (v === null) return
 const needLabel = key => { const [name, v] = ownKey(key); return v === null ? name : `${si(v, UNIT[BYID[name].edit])} ${name}`; };
 function search(q) { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return [...PARTS, ...DB.custom.map(c => ({ ...c, custom: true }))].filter(d => w.every(x => d.name.toLowerCase().includes(x))); }
 const partRow = d => `<div class="row" data-part="${esc(d.name)}"><span>${ICON[d.cat]}</span><span><b>${esc(d.name)}</b><small>${esc(d.custom ? 'Your own part' : ratings(d).slice(0, 2).join(' · ') || d.pins.length + ' pins')}</small></span><em>${ownedCount(d.name) ? 'own ' + ownedCount(d.name) : '›'}</em></div>`;
+const canShow = d => !DB.ownonly || ownedCount(d.name) > 0;
 function listHTML() {
   if (tab === 'want') return wantHTML();
   if (tab === 'own') {
@@ -34,11 +35,13 @@ function listHTML() {
     if (!keys.length) return `<div class="card"><h3>${query ? 'Nothing matches' : 'No parts yet'}</h3><p class="dim">Press + and add what you have. The app puts each one into its group.</p></div>`;
     return catList().map(([id, label]) => { const mine = keys.filter(k => catOf(ownKey(k)[0]) === id); return mine.length ? `<p class="sub" style="margin:10px 6px 6px">${label}</p>` + mine.map(k => { const [n, v] = ownKey(k); const e = BYID[n]?.edit; return `<div class="row"><span>${ICON[id]}</span><span data-part="${esc(n)}"><b>${esc(n)}</b>${v ? `<small>${si(v, UNIT[e] || '')}</small>` : ''}</span><em><button data-own="${esc(k)}" data-by="-1">−</button> ${DB.owned[k]} <button data-own="${esc(k)}" data-by="1">+</button></em></div>`; }).join('') : ''; }).join('') + '<div style="height:70px"></div>';
   }
-  if (query) { const f = search(query); return f.slice(0, 60).map(partRow).join('') + (f.length > 60 ? `<p class="sub">${f.length - 60} more. Type more letters.</p>` : f.length ? '' : '<p class="sub">No part has that name.</p>'); }
-  if (cat) { const all = partsIn(cat); return `<div class="bar"><button data-cat="">‹ Groups</button><b class="grow">${catName(cat)}</b><button data-arrange="${cat}">⇅</button></div>` + all.slice(0, listLimit).map(partRow).join(''); }
-  return catList().map(([id, label]) => { const own = Object.keys(DB.owned).filter(k => catOf(ownKey(k)[0]) === id).length; return `<div class="row group" data-cat="${id}"><span class="badge" style="--c:${HUE[id]}">${ICON[id]}</span><span><b>${label}</b><small>${PARTS.filter(d => d.cat === id).length} parts${own ? ' · you own ' + own : ''}</small></span><em>›</em></div>`; }).join('');
+  if (query) { const f = search(query).filter(canShow); return f.slice(0, 60).map(partRow).join('') + (f.length > 60 ? `<p class="sub">${f.length - 60} more. Type more letters.</p>` : f.length ? '' : `<p class="sub">${DB.ownonly ? 'You own no part with that name.' : 'No part has that name.'}</p>`); }
+  if (cat) { const all = partsIn(cat).filter(canShow); return `<div class="bar"><button data-cat="">‹ Groups</button><b class="grow">${catName(cat)}</b><button data-arrange="${cat}">⇅</button></div>` + all.slice(0, listLimit).map(partRow).join(''); }
+  const shown = catList().filter(c => !DB.ownonly || PARTS.some(d => d.cat === c[0] && canShow(d)));
+  if (!shown.length) return '<div class="card"><h3>No parts yet</h3><p class="dim">Add what you have in "Parts I own", or turn off "Only parts I own".</p></div>';
+  return shown.map(([id, label]) => { const own = Object.keys(DB.owned).filter(k => catOf(ownKey(k)[0]) === id).length; return `<div class="row group" data-cat="${id}"><span class="badge" style="--c:${HUE[id]}">${ICON[id]}</span><span><b>${label}</b><small>${PARTS.filter(d => d.cat === id).length} parts${own ? ' · you own ' + own : ''}</small></span><em>›</em></div>`; }).join('');
 }
-const partsHTML = () => `<div><h1>Parts</h1><div class="sub">${PARTS.length} parts · sorted into groups for you</div></div><div class="seg card"><button data-tab="all" class="${tab === 'all' ? 'on' : ''}">All parts</button><button data-tab="own" class="${tab === 'own' ? 'on' : ''}">Parts I own</button><button data-tab="want" class="${tab === 'want' ? 'on' : ''}">Parts I want</button></div><input id="q" placeholder="Search: servo, 74HC00, BMP280 …" value="${esc(query)}" style="margin-bottom:10px"><div id="list">${listHTML()}</div>${tab !== 'all' ? '<button class="primary" data-newown style="position:fixed;right:20px;bottom:98px;width:58px;height:58px;border-radius:29px;font-size:30px">+</button>' : ''}`;
+const partsHTML = () => `<div><h1>Parts</h1><div class="sub">${PARTS.length} parts · sorted into groups for you</div></div><div class="seg card"><button data-tab="all" class="${tab === 'all' ? 'on' : ''}">All parts</button><button data-tab="own" class="${tab === 'own' ? 'on' : ''}">Parts I own</button><button data-tab="want" class="${tab === 'want' ? 'on' : ''}">Parts I want</button></div><input id="q" placeholder="Search: servo, 74HC00, BMP280 …" value="${esc(query)}" style="margin-bottom:10px">${tab === 'all' ? `<div class="row" data-set="ownonly"><span>${svgIcon('project')}</span><span class="grow"><b>Only parts I own</b></span><em>${DB.ownonly ? 'On' : 'Off'}</em></div>` : ''}<div id="list">${listHTML()}</div>${tab !== 'all' ? '<button class="primary" data-newown style="position:fixed;right:20px;bottom:98px;width:58px;height:58px;border-radius:29px;font-size:30px">+</button>' : ''}`;
 function partSheet(name) {
   const d = BYID[name];
   if (!d) return sheet(`<h3>${esc(name)}</h3><p class="dim">Your own part. It is kept in your list but cannot be simulated.</p><div class="bar"><button class="primary" data-owns="${esc(name)}">Add one more</button><button data-close>Close</button></div>`);
@@ -79,29 +82,42 @@ function folderHTML(f) {
   const list = newest(inFolder(f.id));
   return `<div class="bar"><button data-foldersback>‹ Projects</button></div><div class="head"><div><h1>${esc(f.name)}</h1><div class="sub">${list.length} project${list.length === 1 ? '' : 's'} · ${when(folderDate(f))}</div></div><button class="primary plus" data-newin aria-label="New project in this folder">+</button></div>
   ${list.length ? list.map(c => savedRow(c)).join('') : '<div class="card"><h3>Nothing here yet</h3><p class="dim">Press + to start a project for this folder, or move a saved one here.</p></div>'}
-  <div class="bar"><button class="danger" data-dropfolder>Delete folder</button></div>`;
+  <div class="bar"><button data-renamefolder>Rename folder</button><button class="danger" data-dropfolder>Delete folder</button></div>`;
 }
+let projQuery = '';
+const folderRow = f => { const n = inFolder(f.id).length; return `<div class="row" data-folder="${f.id}"><span>${svgIcon('folder')}</span><span class="grow"><b>${esc(f.name)}</b><small class="date">${when(folderDate(f))}</small><small>${n} project${n === 1 ? '' : 's'}</small></span><em>›</em></div>`; };
 function projectsHTML() {
   const open = folderOpen !== null && folders().find(f => f.id === folderOpen);
   if (open) return folderHTML(open);
   folderOpen = null;
-  const recent = newest(DB.saved).slice(0, 3), loose = newest(DB.saved.filter(c => !folderOf(c) && !recent.includes(c))), mine = DB.saved.find(c => c.name === DB.cur.origin);
+  const mine = DB.saved.find(c => c.name === DB.cur.origin);
   return `<div class="head"><div><h1>Projects</h1><div class="sub">Your circuits and ready-made starters</div></div><button class="primary plus" data-blank aria-label="New project">+</button></div>
   <div class="card"><h3>On the bench: ${esc(DB.cur.name)}</h3><p class="dim">${saveState()}${mine?.savedAt ? ' · last saved ' + when(mine.savedAt) : ''}</p><div class="bar"><button class="primary" data-save>Save</button><button data-build>Build it for real</button></div></div>
-  ${recent.length ? '<p class="sub">Recent</p>' + recent.map(c => savedRow(c, true)).join('') : ''}
+  <input id="prq" placeholder="Search your projects" value="${esc(projQuery)}" style="margin-bottom:10px"><div id="plist">${projectList()}</div>`;
+}
+function projectList() {
+  const q = projQuery.trim().toLowerCase(), hit = s => s.toLowerCase().includes(q);
+  if (q) {
+    const f = folders().filter(x => hit(x.name)), own = newest(DB.saved.filter(c => hit(c.name) || (folderOf(c) && hit(folderOf(c).name)))), st = STARTERS.map((s, i) => [s, i]).filter(([s]) => hit(s.name) && !DB.hidden?.includes(s.name));
+    return f.map(folderRow).join('') + own.map(c => savedRow(c, true)).join('') + st.map(([s, i]) => projectRow(starterState(s), `data-starter="${i}"`)).join('') || '<p class="sub">No project has that name.</p>';
+  }
+  const recent = newest(DB.saved).slice(0, 3), loose = newest(DB.saved.filter(c => !folderOf(c) && !recent.includes(c)));
+  return `${recent.length ? '<p class="sub">Recent</p>' + recent.map(c => savedRow(c, true)).join('') : ''}
   <div class="head folders"><p class="sub">Folders</p><button data-newfolder>+ New folder</button></div>
-  ${folders().length ? folders().map(f => { const n = inFolder(f.id).length; return `<div class="row" data-folder="${f.id}"><span>${svgIcon('folder')}</span><span class="grow"><b>${esc(f.name)}</b><small class="date">${when(folderDate(f))}</small><small>${n} project${n === 1 ? '' : 's'}</small></span><em>›</em></div>`; }).join('') : '<p class="dim" style="margin:0 6px 14px">Make a folder, then choose it when you save.</p>'}
+  ${folders().length ? folders().map(folderRow).join('') : '<p class="dim" style="margin:0 6px 14px">Make a folder, then choose it when you save.</p>'}
   ${loose.length ? '<p class="sub">Not in a folder</p>' + loose.map(c => savedRow(c)).join('') : ''}
   <p class="sub">Starters</p>${STARTERS.map((s, i) => DB.hidden?.includes(s.name) ? '' : projectRow(starterState(s), `data-starter="${i}"`, `<button data-hide="${i}" class="bin" aria-label="Remove">${svgIcon('bin')}</button>`)).join('')}
   ${DB.hidden?.length ? '<div class="bar"><button data-unhide>Bring back starters</button></div>' : ''}`;
 }
 const toolRow = (id, icon, name, sub) => `<div class="row" data-tool="${id}"><span>${svgIcon(icon)}</span><span><b>${name}</b><small>${sub}</small></span><em>›</em></div>`;
+// a switch kept as DB[key]. off: the key is a "no…" one, so set means Off
+const switchRow = (key, icon, name, sub, off = true) => `<div class="row" data-set="${key}"><span>${svgIcon(icon)}</span><span><b>${name}</b><small>${sub}</small></span><em>${!!DB[key] === off ? 'Off' : 'On'}</em></div>`;
 const toolSet = (title, rows) => `<p class="sub">${title}</p><div class="card set">${rows}</div>`;
 const toolsHTML = () => arranging !== null ? arrangeHTML() : `<div><h1>Tools</h1><div class="sub">Helpers for any circuit</div></div><div class="card"><h3>Signal graph <small id="sname"></small></h3><svg id="scope" viewBox="0 0 320 120" style="width:100%"></svg></div>
   ${toolSet('Calculators', toolRow('ohm', 'ohm', "Ohm's law", 'Voltage, current, resistance') + toolRow('battery', 'battery', 'Battery life', 'How long will it run?') + toolRow('helper', 'helper', 'Missing part helper', 'Make a value from resistors you own'))}
   ${toolSet('Parts', toolRow('pins', 'boards', 'Pin maps', 'Look up the pins of any part') + toolRow('arrange', 'arrange', 'Arrange parts menu', 'Put the groups and parts in your order') + toolRow('colours', 'colours', 'Wire colours', 'What each colour means'))}
-  ${toolSet('Backup', toolRow('backup', 'backup', 'Back up to a file', 'Your circuits and parts') + toolRow('restore', 'restore', 'Restore from a file', 'Bring a backup back') + `<div class="row"><span>${svgIcon('auto')}</span><span><b>Automatic backup</b><small>Kept in Download/Workbench on this phone</small></span><em>On</em></div>`)}
-  ${toolSet('Settings', `<div class="row" data-warn><span>${svgIcon('warn')}</span><span><b>Burn warnings</b><small>Warn before power on</small></span><em>${DB.warn ? 'On' : 'Off'}</em></div><div class="row" data-glass><span>${svgIcon('glass')}</span><span><b>Glass blur</b><small>Turn off if the phone feels slow</small></span><em>${DB.noglass ? 'Off' : 'On'}</em></div>`)}`;
+  ${toolSet('Backup', toolRow('backup', 'backup', 'Back up to a file', 'Your circuits and parts') + toolRow('restore', 'restore', 'Restore from a file', 'Bring a backup back') + switchRow('noauto', 'auto', 'Automatic backup', 'Kept in Download/Workbench. Back up to a file is safer'))}
+  ${toolSet('Settings', `<div class="row" data-warn><span>${svgIcon('warn')}</span><span><b>Burn warnings</b><small>Warn before power on</small></span><em>${DB.warn ? 'On' : 'Off'}</em></div><div class="row" data-glass><span>${svgIcon('glass')}</span><span><b>Glass blur</b><small>Turn off if the phone feels slow</small></span><em>${DB.noglass ? 'Off' : 'On'}</em></div>` + switchRow('noshaky', 'info', 'Unsettled warnings', 'Say when readings may be wrong') + `<div class="row" data-speed><span>${svgIcon('ohm')}</span><span><b>Simulation speed</b><small>Slow it down to watch what happens</small></span><em>${simSpeed()}×</em></div>` + switchRow('plainwires', 'colours', 'Automatic wire colours', 'Off: wires are grey until you colour them') + switchRow('nosnap', 'boards', 'Plug boards into holes', 'Off: they stay where you drop them') + switchRow('nomotion', 'move', 'Animations', 'Opening, page slides and bounce') + switchRow('notimer', 'bin', 'Delete question closes itself', 'Off: it waits for your answer'))}`;
 function drawScope() {
   const s = $('#scope'); if (!s) return; const d = trace, hi = Math.max(5, ...d), lo = Math.min(0, ...d), y = v => 108 - (v - lo) / (hi - lo) * 96;
   s.innerHTML = [0, .5, 1].map(k => L(0, 12 + k * 96, 320, 12 + k * 96, '#ffffff1f', 1) + T(2, 9 + k * 96, (hi - (hi - lo) * k).toFixed(1) + ' V', 9, '#9aa3ad', 'start')).join('') + (d.length > 1 ? `<path d="M${d.map((v, i) => (i * 320 / 399).toFixed(1) + ' ' + y(v).toFixed(1)).join('L')}" fill="none" stroke="#8fe3b0" stroke-width="2"/>` : T(160, 62, powered ? 'Use Meter on the bench to choose a point' : 'Power the bench and use Meter', 11, '#9aa3ad'));
@@ -116,7 +132,7 @@ function combos(vals, target, have) {
 }
 function tool(id) {
   if (id === 'arrange') { arranging = ''; return render(); }
-  if (id === 'colours') return sheet(`<h3>Wire colours</h3><p class="dim">The app picks them from what the wire connects.</p>${Object.values(WIRES).map(([c, name, what]) => `<div class="row"><span class="swatch" style="background:${c}"></span><span><b>${name}</b><small>${what}</small></span></div>`).join('')}<div class="bar"><button data-close>Close</button></div>`);
+  if (id === 'colours') return sheet(`<h3>Wire colours</h3><p class="dim">The app picks them from what the wire connects. To choose your own, tap a wire on the bench and press Colour.</p>${Object.values(WIRES).map(([c, name, what]) => `<div class="row"><span class="swatch" style="background:${c}"></span><span><b>${name}</b><small>${what}</small></span></div>`).join('')}<div class="bar"><button data-close>Close</button></div>`);
   if (id === 'helper') {
     const own = [...new Set(Object.keys(DB.owned).map(ownKey).filter(([n, v]) => v && BYID[n]?.edit === 'ohm').map(x => x[1]))];
     sheet(`<h3>Missing part helper</h3><p class="dim">${own.length ? 'Using the resistor values in Parts I own.' : 'You have no resistor values saved yet, so common values are used.'}</p><div class="bar"><input id="want" placeholder="Value you need, like 1.5k"></div><div id="hout"></div><button data-close>Close</button>`);
@@ -158,11 +174,12 @@ function render() {
   const back = moved && direction(viewKey, key) < 0;
   if (moved && back && scrollAt[key] > 0) { listLimit = 9999; if (page === 'parts') $('#list').innerHTML = listHTML(); }
   el.scrollTop = moved ? (back ? scrollAt[key] || 0 : 0) : y;
-  document.body.classList.toggle('noglass', DB.noglass);
+  document.body.classList.toggle('noglass', DB.noglass); document.body.classList.toggle('nomotion', !!DB.nomotion);
   if (page === 'bench') { setView(); drawLive(); gestures($('#stage')); }
   if (page === 'tools') arranging !== null ? wireArrange() : drawScope();
   caps(el);
   if (page === 'parts') $('#q').oninput = e => { query = e.target.value; listLimit = 25; $('#list').innerHTML = listHTML(); caps($('#list')); };
+  if ($('#prq')) $('#prq').oninput = e => { projQuery = e.target.value; $('#plist').innerHTML = projectList(); caps($('#plist')); };
   if (moved) {
     slide(el, ghost, direction(viewKey, key)); viewKey = key;
     if (page === 'parts' && cat && listLimit < 9999) setTimeout(() => { if (keyOf() === key) restOfList(); }, 650);
@@ -180,12 +197,12 @@ function closeSheet() {
 }
 let toastTimer;
 function toast(t) { $('#toast')?.remove(); document.body.insertAdjacentHTML('beforeend', `<div id="toast" class="blur">${esc(t)}</div>`); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast')?.remove(), 2600); }
-function go(p) { arranging = null; if (p === page) { if (p === 'parts') { cat = null; query = ''; render(); } if (p === 'projects' && folderOpen !== null) { folderOpen = null; render(); } return; } folderOpen = null; page = p; sel = mode = guide = null; pending = highlight = []; closeSheet(); render(); }
+function go(p) { arranging = null; if (p === page) { if (p === 'parts') { cat = null; query = ''; render(); } if (p === 'projects' && folderOpen !== null) { folderOpen = null; render(); } return; } folderOpen = null; projQuery = ''; page = p; sel = mode = guide = null; pending = highlight = []; closeSheet(); render(); }
 function loadCircuit(c) { snap(); DB.cur = clone(c); DB.cur.base = content(DB.cur); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; sel = mode = guide = null; pending = highlight = []; page = 'bench'; movePill(0); store(); render(); fit(); }
 function useGuide(step) { const all = buildSteps(); if (!all.length) return toast('Put something on the bench first.'); guide = Math.min(all.length - 1, Math.max(0, step)); highlight = all[guide].pins; powered = false; sim = null; sel = mode = null; page = 'bench'; movePill(0); render(); }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-arrange],[data-part],[data-cat],[data-load],[data-starter],[data-folder],[data-tool],[data-warn],[data-glass],[data-pickown],[data-rename],[data-unprobe]'); if (!t) return;
+  const t = e.target.closest('button,[data-arrange],[data-part],[data-cat],[data-load],[data-starter],[data-folder],[data-tool],[data-warn],[data-glass],[data-set],[data-speed],[data-pickown],[data-rename],[data-unprobe]'); if (!t) return;
   const d = t.dataset;
   if (handlers[t.id]) return handlers[t.id]();
   if ('close' in d) return closeSheet();
@@ -215,6 +232,7 @@ document.addEventListener('click', e => {
   if ('check' in d) return showCheck();
   if ('save' in d) return save();
   if ('newfolder' in d) return newFolder();
+  if ('renamefolder' in d) return newFolder(folders().find(f => f.id === folderOpen));
   if ('folder' in d) { folderOpen = d.folder; return render(); }
   if ('foldersback' in d) { folderOpen = null; return render(); }
   if ('refile' in d) return refile(+d.refile);
@@ -228,7 +246,7 @@ document.addEventListener('click', e => {
   if ('undo' in d) { if (!undo.length) return toast('Nothing to undo.'); const now = DB.cur; DB.cur = JSON.parse(undo.pop()); if (DB.cur.uid === now.uid) { DB.cur.name = now.name; DB.cur.origin = now.origin; DB.cur.base = now.base; } ampPart = null; ohmPair = []; sel = mode = null; pending = []; burnt = null; changed(); return render(); }
   if ('fit' in d) return fit();
   if ('unprobe' in d) { meterKind === 'V' ? probe = null : meterKind === 'A' ? ampPart = null : ohmPair = []; return drawLive(); }
-  if ('del' in d) { snap(); if (sel.wire !== undefined) DB.cur.wires.splice(sel.wire, 1); else { const p = partById(sel.part), mine = new Set(BYID[p.part].shape === 'mod' ? pinsOf(p) : []); DB.cur.wires = DB.cur.wires.filter(w => !w.some(x => mine.has(x))); DB.cur.parts = DB.cur.parts.filter(q => q !== p); } sel = null; burnt = null; probe = null; ampPart = null; ohmPair = []; changed(); return render(); }
+  if ('del' in d) { snap(); if (sel.wire !== undefined) { const [w] = DB.cur.wires.splice(sel.wire, 1); if (!DB.cur.wires.some(x => wireKey(x) === wireKey(w))) delete DB.cur.colours?.[wireKey(w)]; } else { const p = partById(sel.part), mine = new Set(BYID[p.part].shape === 'mod' ? pinsOf(p) : []); DB.cur.wires = DB.cur.wires.filter(w => !w.some(x => mine.has(x))); DB.cur.parts = DB.cur.parts.filter(q => q !== p); } sel = null; burnt = null; probe = null; ampPart = null; ohmPair = []; changed(); return render(); }
   if ('move' in d) { const p = partById(sel.part), dd = BYID[p.part]; if (dd.shape === 'mod') { sel = null; render(); return toast('Drag it with one finger.'); } mode = { place: p.part, id: p.id }; sel = null; pending = []; return render(); }
   if ('toggle' in d) { const p = partById(sel.part); p.state.on = !p.state.on; changed(); return render(); }
   if ('state' in d) { const p = partById(sel.part), pin = $('[data-pin]').value; p.state.pins ||= {}; d.state ? p.state.pins[pin] = d.state : delete p.state.pins[pin]; mode = { pin }; changed(); return render(); }
@@ -239,6 +257,10 @@ document.addEventListener('click', e => {
   if ('starter' in d) return guard(() => loadCircuit(starterState(STARTERS[+d.starter])));
   if ('tool' in d) return tool(d.tool);
   if ('warn' in d) { DB.warn = !DB.warn; store(); return render(); }
+  if ('set' in d) { DB[d.set] = !DB[d.set]; store(); return render(); }
+  if ('speed' in d) { DB.speed = SPEEDS[(SPEEDS.indexOf(simSpeed()) + 1) % SPEEDS.length]; store(); return render(); }
+  if ('turn' in d) return turnPart(partById(sel.part));
+  if ('paint' in d) return paintSheet();
   if ('glass' in d) { DB.noglass = !DB.noglass; store(); return render(); }
 });
 document.addEventListener('input', e => { if ('x' in e.target.dataset && sel) { partById(sel.part).state.x = +e.target.value; store(); drawLive(); } });

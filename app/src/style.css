@@ -79,3 +79,5 @@ svg text{font-family:system-ui,sans-serif;pointer-events:none}
 #intro .fc{overflow:hidden;-webkit-backface-visibility:hidden;backface-visibility:hidden;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.2)}#intro .fc svg{display:block;width:100%;height:100%}#intro .fc:after{content:"";position:absolute;inset:0;border-radius:40px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.22),inset 0 2px 5px rgba(255,255,255,.28)}
 #intro u{position:absolute;top:0;bottom:0;width:55%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);transform:translateX(-130%)}
 #intro b{position:relative;font-size:29px;white-space:nowrap}
+.paints{display:grid;grid-template-columns:1fr 1fr;gap:8px}.paint{display:flex;align-items:center;gap:10px}
+.nomotion #sheet,.nomotion #shade,.nomotion #toast{animation:none}.nomotion .sheet-out,.nomotion .shade-out{display:none}

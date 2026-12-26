@@ -19,6 +19,7 @@ const TERM = /^([a-j]([1-9]|[1-3]\d|40)|[LR][+-]([1-9]|[1-3]\d|40)|m\d+\.\d+)$/;
 function validCircuit(c) {
   if (!c || typeof c.name !== 'string' || !Array.isArray(c.parts) || !Array.isArray(c.wires) || !Number.isInteger(c.seq)) return false;
   return c.parts.every(p => { const d = p && BYID[p.part]; if (!d || !Number.isInteger(p.id) || !p.state || typeof p.state !== 'object') return false; return d.shape === 'mod' ? Number.isFinite(p.x) && Number.isFinite(p.y) : Array.isArray(p.pins) && p.pins.length === d.pins.length && p.pins.every(t => TERM.test(t)); })
+    && (c.colours === undefined || (!!c.colours && typeof c.colours === 'object' && Object.values(c.colours).every(x => /^#[0-9a-f]{6}$/.test(x))))
     && c.wires.every(w => Array.isArray(w) && w.length === 2 && w.every(t => TERM.test(t)));
 }
 function validDB(d) {
@@ -30,7 +31,7 @@ const store = () => { const t = JSON.stringify(DB); window.Phone ? Phone.keep('w
 // a copy of everything saved, written to the Downloads folder. Never of an empty app, so a good copy is not wiped.
 let lastAuto = null;
 function autoBackup() {
-  if (!window.Phone?.auto || !(DB.saved.length || DB.folders?.length || DB.custom.length || Object.keys(DB.owned).length || Object.keys(DB.want || {}).length)) return;
+  if (DB.noauto || !window.Phone?.auto || !(DB.saved.length || DB.folders?.length || DB.custom.length || Object.keys(DB.owned).length || Object.keys(DB.want || {}).length)) return;
   const t = JSON.stringify({ ...DB, cur: newBoard(), manual: true }); if (t !== lastAuto) Phone.auto(lastAuto = t);
 }
 try { const d = JSON.parse((window.Phone ? Phone.get('wb') : localStorage.getItem('wb')) || 'null'); if (validDB(d)) DB = d; else if (d) window.Phone ? Phone.keep('wb-bad', JSON.stringify(d)) : localStorage.setItem('wb-bad', JSON.stringify(d)); } catch (e) { console.log('saved data unreadable', e.message); }
@@ -43,11 +44,12 @@ const holeXY = t => { const m = /^(\D+)(\d+)$/.exec(t); return [COLX[m[1]] * G, 
 const partById = id => DB.cur.parts.find(p => p.id === id);
 const SPECS = {};
 const specOf = d => d.name in SPECS ? SPECS[d.name] : (SPECS[d.name] = d.shape === 'mod' ? seatSpec(d, ART.layout(d)) : null);
-const holesOf = p => p && p.seat ? seatHoles(specOf(BYID[p.part]), p.seat) : null;      // null = lying beside the board
+const TURNED = {}, specFor = p => { const sp = specOf(BYID[p.part]); return p.turn && sp ? TURNED[p.part] ||= turnedSpec(sp) : sp; };
+const holesOf = p => p && p.seat ? seatHoles(specFor(p), p.seat) : null;      // null = lying beside the board
 function modBox(p) {
   const d = BYID[p.part], n = d.pins.length, holes = holesOf(p);
   if (holes) {
-    const sp = specOf(d), x = COLX[p.seat.c] * G, y = p.seat.r * G, pin = k => holeXY(holes[k]);
+    const sp = specFor(p), x = COLX[p.seat.c] * G, y = p.seat.r * G, pin = k => holeXY(holes[k]);
     if (sp.span) return { x: x - 12, y: y - 30, w: sp.span * G + 24, h: sp.n * G + 24, seated: true, two: true, pin };
     const out = x <= 7 * G; return { x: out ? x - 108 : x - 12, y: y - 30, w: 120, h: sp.n * G + 24, seated: true, two: false, out, pin };
   }
@@ -60,13 +62,23 @@ function real(t) { if (t[0] !== 'm') return t; const [id, k] = t.slice(1).split(
 const pinsOf = p => BYID[p.part].shape === 'mod' ? BYID[p.part].pins.map((_, k) => `m${p.id}.${k}`) : p.pins;
 /* drop the middle of a part's pins on (x, y): it goes into the nearest free holes, or stays beside the board */
 function plugIn(p, x, y) {
-  const sp = specOf(BYID[p.part]); delete p.seat; if (!sp) return;
+  const sp = specFor(p); delete p.seat; if (!sp || DB.nosnap) return;
   const others = DB.cur.parts.filter(q => q !== p), taken = new Set(others.flatMap(q => pinsOf(q).map(real)));
   const seat = findSeat(sp, x, y, taken, others.filter(holesOf).map(q => seatArea(specOf(BYID[q.part]), q.seat)));
   if (seat) p.seat = seat; else if (x > 40 && x < 300 && y > 0 && y < ROWS * G) toast('No free holes for it there.');
 }
 // where the middle of the pins sits when the part is lying free, measured from its corner
 function pinMiddle(p) { const n = BYID[p.part].pins.length; return n <= 6 ? [Math.max(130, n * 40 + 20) / 2, 14] : [95, 42 + (Math.ceil(n / 2) - 1) * 10]; }
+function turnPart(p) {
+  const d = BYID[p.part], was = clone(DB.cur);
+  if (d.shape === 'mod') {
+    p.turn = !p.turn; const others = new Set(DB.cur.parts.filter(q => q !== p).flatMap(q => pinsOf(q).map(real)));
+    if (holesOf(p).some(t => others.has(t))) { p.turn = !p.turn; if (!p.turn) delete p.turn; return toast('No free holes for it that way round.'); }
+  } else { p.pins = turnPins(d, p.pins); if (d.shape !== 'two') p.turn = !p.turn; }
+  if (!p.turn) delete p.turn;
+  undo.push(JSON.stringify(was)); if (undo.length > 60) undo.shift();
+  burnt = null; changed(); render();
+}
 function unplug(p) {
   const holes = holesOf(p); if (!holes) return;
   const pts = holes.map(holeXY), mid = k => (Math.min(...pts.map(q => q[k])) + Math.max(...pts.map(q => q[k]))) / 2, [dx, dy] = pinMiddle(p);
@@ -87,17 +99,21 @@ function rebuild() {
   if (old) sim.parts.forEach((p, k) => { const j = old.parts.findIndex(q => q.id === p.id); if (j >= 0) sim.mem[k] = old.mem[j]; });
   sim.t = old ? old.t : 0;
 }
-let lastDraw = 0, lastT = 0;
+let lastDraw = 0, lastT = 0, warnedShaky = false, owed = 0;
+const SPEEDS = [1, .5, .25, .1], simSpeed = () => SPEEDS.includes(DB.speed) ? DB.speed : 1;
+const powerText = () => !powered ? 'Power off' : sim?.shaky && !DB.noshaky ? 'Readings may be wrong' : simSpeed() < 1 ? `Power on, ${simSpeed()}× speed` : 'Power on';
 function tick(now) {
   requestAnimationFrame(tick);
   if (!powered || !sim || document.hidden) { lastT = now; return; }
-  const want = Math.min(40, Math.max(1, Math.round(now - lastT))); lastT = now;
+  owed += Math.min(40, Math.max(1, Math.round(now - lastT))) * simSpeed(); lastT = now;
+  const want = Math.floor(owed); owed -= want;
   const start = performance.now();
   for (let i = 0; i < want && performance.now() - start < 12; i++) {
     const burns = sim.step();
     if (probe && Math.round(sim.t * 1000) % 5 === 0) { trace.push(volts(probe) ?? 0); if (trace.length > 400) trace.shift(); }
     if (burns.length) { fail(burns[0]); break; }
   }
+  if (sim?.shaky && !DB.noshaky && !warnedShaky) { warnedShaky = true; toast('This circuit does not settle here. Its readings may be wrong.'); }
   if (now - lastDraw > 90) { lastDraw = now; if (page === 'bench') drawLive(); else if (page === 'tools') drawScope(); }
 }
 function volts(t) { if (!sim) return null; const n = netName(real(t)); if (!sim.parts.some(p => p.pins.some(x => netName(x) === n)) && !DB.cur.wires.some(w => w.some(x => netName(real(x)) === n))) return null; return sim.volts(real(t)); }
@@ -105,7 +121,7 @@ function setPower(on) {
   if (on && DB.warn) { const bad = check().filter(x => x.burn); if (bad.length) return sheet(`<h3 class="warn">This would burn something</h3><p>${esc(bad[0].text)}</p><div class="bar">${fixButton(bad[0].id)}<button id="anyway">Power on anyway</button><button data-close>Go back</button></div>`, { anyway: () => { closeSheet(); start(); } }); }
   on ? start() : (powered = false, sim = null, render());
 }
-function start() { powered = true; burnt = null; sim = null; trace = []; rebuild(); render(); }
+function start() { warnedShaky = false; powered = true; burnt = null; sim = null; trace = []; rebuild(); render(); }
 const ledFixable = id => { const p = partById(id); return p && BYID[p.part].p.led && p.pins; };
 const fixButton = id => ledFixable(id) ? `<button class="primary" data-fix="${id}">Add ${si(ledOhms(id), 'Ω')} for me</button>` : '';
 function fail({ part, why }) {
@@ -137,6 +153,7 @@ function check() {
 
   const test = new Sim({ parts: c.parts.map(p => ({ ...p, state: clone(p.state) })), wires: c.wires }, MODELS);
   for (let i = 0; i < 300; i++) { const b = test.step(); if (b.length) { out.push({ burn: true, id: b[0].part.id, text: `${b[0].part.def.name}: ${b[0].why}` }); break; } }
+  if (test.shaky) out.push({ text: 'This circuit does not settle in the simulation, so its readings may be wrong.' });
   test.parts.forEach((p, k) => {
     const d = p.def, pins = p.pins;
     if ((d.shape === 'two' || d.shape === 'row') && new Set(pins.map(netName)).size < pins.length) out.push({ text: `${d.name}: two of its legs are in the same row, so they are joined together.` });
@@ -188,14 +205,14 @@ function drawTwo(p, d, info) {
 }
 function drawRow(p, d) {
   const pts = p.pins.map(holeXY), [x, y] = pts[1], big = d.look === 'to220', w = big ? 34 : 26, lab = d.name.split(' ')[0];
-  return pts.map(([a, b], k) => L(a, b, x + 14, y + (k - 1) * 9) + C(a, b, 3, '#666')).join('') + R(x + 12, y - 25, w, 50, big ? 3 : 12, '#1c1e22', 'stroke="#777"') + (big ? R(x + 12 + w - 7, y - 25, 7, 50, 1, '#aab2bb') : '')
+  return pts.map(([a, b], k) => L(a, b, x + 14, y + (b - y) / G * 9) + C(a, b, 3, '#666')).join('') + R(x + 12, y - 25, w, 50, big ? 3 : 12, '#1c1e22', 'stroke="#777"') + (big ? R(x + 12 + w - 7, y - 25, 7, 50, 1, '#aab2bb') : '')
     + `<g transform="translate(${x + 24} ${y}) rotate(90)">${T(0, 3, lab.slice(0, 9), 9)}</g>` + pts.map(([a, b], k) => T(a - 9, b - 4, d.pins[k].slice(0, 3), 7.5, '#b3261e')).join('');
 }
 function drawDip(p, d) {
-  const n = d.pins.length / 2, [, y] = holeXY(p.pins[0]), x = 7 * G;
-  let s = p.pins.map((t, k) => { const [a, b] = holeXY(t); return R(a - 3, b - 3, 6, 6, 1, '#b8bec6'); }).join('') + R(x + 5, y - 10, 3 * G - 10, n * G, 4, '#17191d', 'stroke="#666"') + `<path d="M${8.5 * G - 6} ${y - 10}a6 6 0 0 0 12 0" fill="#333"/>`;
+  const n = d.pins.length / 2, y = Math.min(...p.pins.map(t => holeXY(t)[1])), x = 7 * G;
+  let s = p.pins.map((t, k) => { const [a, b] = holeXY(t); return R(a - 3, b - 3, 6, 6, 1, '#b8bec6'); }).join('') + R(x + 5, y - 10, 3 * G - 10, n * G, 4, '#17191d', 'stroke="#666"') + `<path d="M${8.5 * G - 6} ${p.turn ? y - 10 + n * G : y - 10}a6 6 0 0 ${p.turn ? 1 : 0} 12 0" fill="#333"/>`;
   s += `<g transform="translate(${8.5 * G} ${y + (n - 1) * G / 2}) rotate(90)">${T(0, 3, d.name.replace(' comparator', ''), 9)}</g>`;
-  return s + p.pins.map((t, k) => { const [a, b] = holeXY(t); return T(a + (k < n ? -15 : 15), b + 2.5, d.pins[k], 7, '#1d4f9e', 'middle', 700); }).join('');
+  return s + p.pins.map((t, k) => { const [a, b] = holeXY(t); return T(a + (a < x + 1.5 * G ? -15 : 15), b + 2.5, d.pins[k], 7, '#1d4f9e', 'middle', 700); }).join('');
 }
 const SHORT = s => s.length > 28 ? s.slice(0, 27) + '…' : s;
 function drawMod(p, d, info, k) {
@@ -226,7 +243,7 @@ function drawMod(p, d, info, k) {
 }
 // plugged in: every printed pad, including the ones the simulator has no use for, in the holes it really takes
 function drawSeated(p, d, b, info) {
-  const sp = specOf(d), x = COLX[p.seat.c] * G, mine = new Map(sp.at.map(([s, i], k) => [s + ':' + i, d.pins[k]]));
+  const sp = specFor(p), x = COLX[p.seat.c] * G, mine = new Map(sp.at.map(([s, i], k) => [s + ':' + i, d.pins[k]]));
   let s = T(b.x + b.w / 2, b.y + 13, SHORT(capWords(d.name)).slice(0, b.two ? 30 : 20), b.two ? 10 : 8.5);
   sp.rows.forEach((row, side) => row.forEach((printed, i) => {
     const px = x + side * sp.span * G, py = (p.seat.r + i) * G, n = mine.get(side + ':' + i), st = n && p.state.pins?.[n], left = sp.span ? !side : !b.out;
@@ -238,6 +255,21 @@ function drawSeated(p, d, b, info) {
     else if (info?.on !== undefined) s += C(cx, cy, 6, info.on ? '#57d99b' : '#555');
   }
   return s;
+}
+/* a colour you chose for a wire is kept with the circuit, under the wire's two ends */
+const PAINT = [...Object.values(WIRES).map(w => [w[0], w[1]]), ['#f1f3f5', 'White'], ['#8a9099', 'Grey'], ['#7a4a21', 'Brown'], ['#ff5fa2', 'Pink']];
+const wireKey = w => w.join('|');
+const wireColour = (w, kind) => DB.cur.colours?.[wireKey(w)] || (DB.plainwires ? '#8a9099' : WIRES[kind][0]);
+const colourName = c => PAINT.find(x => x[0] === c)?.[1] || 'Coloured';
+function paintWire(w, c) {
+  snap(); c ? (DB.cur.colours ||= {})[wireKey(w)] = c : delete DB.cur.colours?.[wireKey(w)];
+  if (DB.cur.colours && !Object.keys(DB.cur.colours).length) delete DB.cur.colours;
+  closeSheet(); changed(); render();
+}
+function paintSheet() {
+  const w = DB.cur.wires[sel.wire], now = DB.cur.colours?.[wireKey(w)], row = (id, c, name) => `<button id="${id}" class="paint${now === c ? ' on' : ''}"><span class="swatch" style="background:${c || '#8a9099'}"></span>${name}</button>`;
+  sheet(`<h3>Wire colour</h3><div class="paints">${PAINT.map(([c, n], i) => row('paint' + i, c, n)).join('')}</div><div class="bar"><button id="paintauto">${DB.plainwires ? 'No colour' : 'Automatic'}</button><button data-close>Close</button></div>`,
+    { paintauto: () => paintWire(w, null), ...Object.fromEntries(PAINT.map(([c], i) => ['paint' + i, () => paintWire(w, c)])) });
 }
 function wirePath(w) { const [x1, y1] = termXY(w[0]), [x2, y2] = termXY(w[1]), d = Math.hypot(x2 - x1, y2 - y1), bend = Math.min(34, 8 + d * .12); return `M${x1} ${y1}Q${(x1 + x2) / 2 + (Math.abs(y2 - y1) > Math.abs(x2 - x1) ? bend : 0)} ${(y1 + y2) / 2 - (Math.abs(x2 - x1) >= Math.abs(y2 - y1) ? bend : 0)} ${x2} ${y2}`; }
 
@@ -278,7 +310,7 @@ function drawLive() {
   });
   let wires = '';
   const kinds = wireCache ||= wireKinds(circuit());
-  DB.cur.wires.forEach((w, i) => { if (!wshown(i)) return; const d = wirePath(w), on = sel?.wire === i; wires += `<path d="${d}" fill="none" stroke="${on ? '#19c46b' : kinds[i] === 'gnd' ? '#c9d0d8' : '#0006'}" stroke-width="${on ? 9 : 6}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${WIRES[kinds[i]][0]}" stroke-width="4.5" stroke-linecap="round"/>` + w.map(t => { const [x, y] = termXY(t); return C(x, y, 3.5, '#222'); }).join(''); });
+  DB.cur.wires.forEach((w, i) => { if (!wshown(i)) return; const d = wirePath(w), on = sel?.wire === i, col = wireColour(w, kinds[i]); wires += `<path d="${d}" fill="none" stroke="${on ? '#19c46b' : col === WIRES.gnd[0] ? '#c9d0d8' : '#0006'}" stroke-width="${on ? 9 : 6}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="4.5" stroke-linecap="round"/>` + w.map(t => { const [x, y] = termXY(t); return C(x, y, 3.5, '#222'); }).join(''); });
   let top = [...pending, ...highlight].map(t => { const [x, y] = termXY(t); return C(x, y, 10, '#19c46b55', 'stroke="#19c46b" stroke-width="2.5"'); }).join('');
   if (burnt !== null) { const p = partById(burnt); if (p) { const [x, y] = termXY(pinsOf(p)[0]); top += `<g class="smoke">${[0, .5, 1].map((dl, i) => `<circle cx="${x + i * 7}" cy="${y}" r="${9 + i * 2}" fill="#777" style="animation-delay:${dl}s"/>`).join('')}</g>`; } }
   const lit = sel?.term ?? (sel?.wire !== undefined ? DB.cur.wires[sel.wire]?.[0] : null);
@@ -290,6 +322,7 @@ function drawLive() {
   g.innerHTML = mods + parts + wires + top;
   const m = $('#meter'); if (m) { m.hidden = !meterOn(); if (!m.hidden) { m.querySelector('small').textContent = METER[meterKind]; m.querySelector('strong').textContent = meterText(); } }
   const state = $('#saved'); if (state) state.textContent = saveState();
+  const pw = $('#pw'); if (pw) { const t = capWords(powerText()); if (pw.textContent !== t) { pw.textContent = t; pw.className = powered && sim?.shaky && !DB.noshaky ? 'warn' : ''; } }
   const card = $('#cur'); if (card && sel?.part !== undefined) { const i = live(sel.part); card.textContent = i?.i !== undefined ? si(Math.abs(i.i), 'A') : ''; }
 }
 function setView() {
@@ -300,7 +333,7 @@ function setView() {
 function pinName(t) { if (t[0] !== 'm') return t; const [id, k] = t.slice(1).split('.').map(Number), d = BYID[partById(id).part]; return `${d.name.split(' ')[0]} ${d.pins[k]}`; }
 function hint() {
   if (guide !== null) { const st = buildSteps(); return `<button data-guide="-1">‹</button><span style="white-space:normal">${guide + 1}/${st.length} · ${esc(st[guide].text)}</span><button data-guide="1">›</button><button data-cancel>✕</button>`; }
-  if (mode?.place) { const d = BYID[mode.place]; const t = d.shape === 'two' ? (pending.length ? `Tap the hole for leg ${d.pins[1]}` : `Tap the hole for leg ${d.pins[0]}`) : d.shape === 'row' ? `Tap the hole for the first leg (${d.pins.join(' ')})` : d.shape === 'dip' ? 'Tap the row where pin 1 goes' : 'Tap where to put it'; return `<span>${esc(t)}</span><button data-cancel>✕</button>`; }
+  if (mode?.place) { const d = BYID[mode.place], turned = mode.id !== undefined && partById(mode.id)?.turn; const t = turned && d.shape === 'row' ? `Tap the hole for the top leg (${[...d.pins].reverse().join(' ')})` : turned && d.shape === 'dip' ? 'Tap the top row (turned: pin 1 is bottom right)' : d.shape === 'two' ? (pending.length ? `Tap the hole for leg ${d.pins[1]}` : `Tap the hole for leg ${d.pins[0]}`) : d.shape === 'row' ? `Tap the hole for the first leg (${d.pins.join(' ')})` : d.shape === 'dip' ? 'Tap the row where pin 1 goes' : 'Tap where to put it'; return `<span>${esc(t)}</span><button data-cancel>✕</button>`; }
   if (mode === 'wire') return `<span>${pending.length ? 'From ' + esc(pinName(pending[0])) + ' · tap the other end' : 'Tap where the wire starts'}</span><button data-cancel>Done</button>`;
   if (mode === 'meter') return `<div class="bar">${Object.keys(METER).map(k => `<button data-meter="${k}" class="${meterKind === k ? 'on' : ''}">${k}</button>`).join('')}<button data-cancel>Done</button></div><span>${meterKind === 'V' ? 'Tap any hole or pin to measure it' : meterKind === 'A' ? 'Tap a part to read its current' : ohmPair.length === 1 ? 'Now tap the second point' : 'Power off, then tap two points'}</span>`;
   return '';
@@ -308,7 +341,7 @@ function hint() {
 const ico = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 function benchHTML() {
   return `<svg id="stage" xmlns="http://www.w3.org/2000/svg"><g>${BOARD}</g><g id="dyn"></g></svg>
-  <div id="top" class="blur"><span class="grow" data-rename><b>${esc(DB.cur.name)}</b><small class="${powered ? 'good' : ''}">${powered ? 'Power on' : 'Power off'} · <span id="saved">${saveState()}</span></small></span><button data-save>Save</button><button data-check>Check</button><button class="primary" data-add>+ Part</button></div>
+  <div id="top" class="blur"><span class="grow" data-rename><b>${esc(DB.cur.name)}</b><small class="${powered ? 'good' : ''}"><span id="pw">${powerText()}</span> · <span id="saved">${saveState()}</span></small></span><button data-save>Save</button><button data-check>Check</button><button class="primary" data-add>+ Part</button></div>
   <div id="meter" class="blur" hidden><small>METER</small><strong></strong><small class="dim" data-unprobe>tap to remove</small></div>
   ${sel ? selCard() : hint() ? `<div id="hint" class="blur${mode === 'meter' ? ' meter' : ''}">${hint()}</div>` : ''}
   <div id="dock" class="blur"><button data-mode="wire" class="${mode === 'wire' ? 'on' : ''}">${ico('M5 19C5 9 19 15 19 5M3 19h4M17 5h4')}Wire</button><button data-mode="meter" class="${mode === 'meter' ? 'on' : ''}">${ico('M4 16a8 8 0 0 1 16 0M12 16l4-5M4 19h16')}Meter</button><button data-power class="${powered ? 'live' : ''}">${ico('M12 3v9M7 6.5a8 8 0 1 0 10 0')}Power</button><button data-clear>${ico('M4 20h16M6 16l8-11 5 4-6 7H9z')}Clear</button><button data-wipe>${ico('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13')}Delete</button><button data-undo>${ico('M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 12')}Undo</button><button data-fit>${ico('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}Fit</button></div>`;
@@ -319,14 +352,14 @@ function selCard() {
     const name = row ? `Row ${row[2]}, ${row[1] < 'f' ? 'left' : 'right'} side` : /^[LR]/.test(t) ? `${t[0] === 'L' ? 'Left' : 'Right'} ${t[1]} rail` : pinName(t);
     return `<div id="hint" class="blur" style="white-space:normal;width:96%"><span class="grow" style="flex:1"><b>${esc(name)}</b><br><small>${n.pins.length ? 'Joined to: ' + esc(n.pins.map(q => q.name).join(', ')) : 'Nothing else on it yet. Green shows what is joined.'}</small></span><button data-cancel>✕</button></div>`;
   }
-  if (sel.wire !== undefined) return `<div id="hint" class="blur"><span>Wire</span><button class="danger" data-del>Delete</button><button data-cancel>✕</button></div>`;
+  if (sel.wire !== undefined) return `<div id="hint" class="blur"><span>Wire</span><button data-paint>Colour</button><button class="danger" data-del>Delete</button><button data-cancel>✕</button></div>`;
   const p = partById(sel.part); if (!p) { sel = null; return ''; } const d = BYID[p.part];
   let body = '';
   if (d.edit) body += `<div class="bar"><input data-value value="${esc(si(p.state.value ?? d.p[d.edit === 'volt' ? 'v' : d.edit === 'ohm' ? 'ohm' : d.edit === 'farad' ? 'f' : 'h'], '').replace(' ', ''))}" style="width:130px"><span>${UNIT[d.edit]}</span><small>type 4.7k, 100n …</small></div>`;
   if (d.slide) body += `<div class="bar"><span>${d.slide}</span><input type="range" class="grow" min="0" max="100" value="${p.state.x ?? 50}" data-x style="flex:1"></div>`;
   if (d.toggle) body += `<div class="bar"><button data-toggle class="${p.state.on ? 'on' : ''}">${d.toggle}: ${p.state.on ? 'on' : 'off'}</button></div>`;
   if (d.kind === 'mcu') body += `<div class="bar"><select data-pin class="grow" style="flex:1">${d.pins.filter(x => !/^(GND|3V3|5V|VIN|VBUS)/.test(x)).map(x => `<option ${x === mode?.pin ? 'selected' : ''}>${x}</option>`).join('')}</select>${['high', 'low', 'blink', ''].map(v => `<button data-state="${v}">${v || 'free'}</button>`).join('')}</div><small>Simplified: the board does not run code. You set what each pin does.</small>`;
-  return `<div id="hint" class="blur" style="display:block;white-space:normal;width:96%;max-height:45%;overflow:auto"><div class="bar" style="margin:0"><b class="grow">${esc(d.name)}</b><span id="cur" class="good"></span><button data-cancel>✕</button></div><small>${d.full ? 'Full circuit maths' : 'Simplified behaviour'}${d.check ? ' · check leg order on your part' : ''}${d.note ? ' · ' + esc(d.note) : ''}</small>${body}<div class="bar" style="margin-bottom:0"><button data-move>Move</button><button data-info="${esc(d.name)}">Pins</button><button class="danger" data-del>Delete</button></div></div>`;
+  return `<div id="hint" class="blur" style="display:block;white-space:normal;width:96%;max-height:45%;overflow:auto"><div class="bar" style="margin:0"><b class="grow">${esc(d.name)}</b><span id="cur" class="good"></span><button data-cancel>✕</button></div><small>${d.full ? 'Full circuit maths' : 'Simplified behaviour'}${d.check ? ' · check leg order on your part' : ''}${d.note ? ' · ' + esc(d.note) : ''}</small>${body}<div class="bar" style="margin-bottom:0"><button data-move>Move</button>${d.shape !== 'mod' || p.seat ? '<button data-turn>Turn</button>' : ''}<button data-info="${esc(d.name)}">Pins</button><button class="danger" data-del>Delete</button></div></div>`;
 }
 function place(term, x, y) {
   const d = BYID[mode.place], moving = mode.id !== undefined && partById(mode.id); let pins = null;
@@ -337,7 +370,7 @@ function place(term, x, y) {
     if (d.shape === 'two') { if (!pending.length) { pending = [term]; return render(); } if (pending[0] === term) return; pins = [pending[0], term]; }
     else if (d.shape === 'row') { if (r + 2 > ROWS) return toast('Not enough rows below. Tap higher.'); pins = [0, 1, 2].map(k => col + (r + k)); }
     else { const n = d.pins.length / 2; if (r + n - 1 > ROWS) return toast('Not enough rows below. Tap higher.'); pins = d.pins.map((_, k) => k < n ? 'e' + (r + k) : 'f' + (r + 2 * n - 1 - k)); }
-    snap(); moving ? moving.pins = pins : DB.cur.parts.push({ id: DB.cur.seq++, part: d.name, pins, state: {} });
+    snap(); moving ? moving.pins = moving.turn ? turnPins(d, pins) : pins : DB.cur.parts.push({ id: DB.cur.seq++, part: d.name, pins, state: {} });
   }
   mode = null; pending = []; burnt = null; changed(); render();
 }
@@ -356,8 +389,8 @@ function segDist(x, y, [x1, y1], [x2, y2]) { const dx = x2 - x1, dy = y2 - y1, t
 function partAt(x, y) {
   let best = null, bd = 13;
   for (const p of DB.cur.parts) {
-    const d = BYID[p.part]; if (d.shape === 'mod') continue; const pts = p.pins.map(holeXY);
-    let dist = d.shape === 'two' ? segDist(x, y, pts[0], pts[1]) : d.shape === 'row' ? Math.hypot(x - pts[1][0] - 25, y - pts[1][1]) - 14 : (x > 7 * G && x < 10 * G && y > pts[0][1] - 10 && y < pts[0][1] + (d.pins.length / 2 - 1) * G + 10) ? 0 : 99;
+    const d = BYID[p.part]; if (d.shape === 'mod') continue; const pts = p.pins.map(holeXY), top = Math.min(...pts.map(q => q[1]));
+    let dist = d.shape === 'two' ? segDist(x, y, pts[0], pts[1]) : d.shape === 'row' ? Math.hypot(x - pts[1][0] - 25, y - pts[1][1]) - 14 : (x > 7 * G && x < 10 * G && y > top - 10 && y < top + (d.pins.length / 2 - 1) * G + 10) ? 0 : 99;
     if (dist < bd) { bd = dist; best = p; }
   }
   return best;
@@ -419,7 +452,7 @@ function buildSteps() {
   const where = t => t[0] === 'm' ? (() => { const [id, k] = t.slice(1).split('.').map(Number), p = partById(id); return `${BYID[p.part].name} ${BYID[p.part].pins[k]}`; })() : t;
   const kinds = wireKinds(circuit());
   return [...DB.cur.parts.map(p => { const d = BYID[p.part]; const v = p.state.value ? si(p.state.value, UNIT[d.edit] || '') + ' ' : ''; return { part: p.id, pins: pinsOf(p), text: d.shape === 'mod' ? (holesOf(p) ? `Push the ${d.name} into the board: ${d.pins[0]} in ${holesOf(p)[0]}, ${d.pins.at(-1)} in ${holesOf(p).at(-1)}` : `Take the ${d.name}`) : `${v}${d.name}: ${d.shape === 'dip' ? 'pin 1 at ' + p.pins[0] : d.pins[0] === 'a' || d.pins[0] === 'end1' && false ? p.pins.join(' and ') : p.pins.map((h, k) => ({ A: '+ leg', K: '− leg' }[d.pins[k]] || d.pins[k]) + ' ' + h).join(', ')}` }; }),
-    ...DB.cur.wires.map((w, i) => ({ wire: i, pins: w, text: `${WIRES[kinds[i]][1]} wire: ${where(w[0])} → ${where(w[1])}` }))];
+    ...DB.cur.wires.map((w, i) => ({ wire: i, pins: w, text: `${colourName(wireColour(w, kinds[i]))} wire: ${where(w[0])} → ${where(w[1])}` }))];
 }
 function fit() {
   let x0 = -20, x1 = 17 * G + 20, y1 = 20 * G;

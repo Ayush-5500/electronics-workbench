@@ -21,6 +21,7 @@ function ghostOf(el) {                       // a still copy of the old screen t
   document.querySelectorAll('.ghost').forEach(n => n.remove()); el.after(g); g.scrollTop = el.scrollTop; return g;
 }
 function slide(el, ghost, dir) {
+  if (DB.nomotion) return ghost.remove();
   const o = { duration: 460, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'both' };
   // hold on the first frame until the new screen is painted, so none of the movement is lost to building it
   const run = (n, k) => { const a = n.animate(k, o); a.pause(); requestAnimationFrame(() => requestAnimationFrame(() => a.play())); return a; };
@@ -69,10 +70,11 @@ function when(t) {
 }
 const folderDate = f => inFolder(f.id).reduce((m, c) => Math.max(m, c.savedAt || 0), 0) || f.made;
 const folderChoices = picked => `<option value="">No folder</option>` + folders().map(f => `<option value="${f.id}"${f.id === picked ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
-function newFolder() {
-  sheet(`<h3>New folder</h3><input id="fn" placeholder="Folder name" maxlength="40"><div class="bar"><button class="primary" id="ok">Make folder</button><button data-close>Cancel</button></div>`, { ok: () => {
-    const name = $('#fn').value.trim(); if (!name) return toast('Type a name for the folder.'); if (folders().some(f => f.name === name)) return toast('You already have a folder with that name.');
-    folders().push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, made: Date.now() }); store(); closeSheet(); render();
+// also renames the folder it is given
+function newFolder(old) {
+  sheet(`<h3>${old ? 'Rename folder' : 'New folder'}</h3><input id="fn" placeholder="Folder name" maxlength="40" value="${esc(old?.name || '')}"><div class="bar"><button class="primary" id="ok">${old ? 'Rename' : 'Make folder'}</button><button data-close>Cancel</button></div>`, { ok: () => {
+    const name = $('#fn').value.trim(); if (!name) return toast('Type a name for the folder.'); if (folders().some(f => f !== old && f.name === name)) return toast('You already have a folder with that name.');
+    if (old) old.name = name; else folders().push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, made: Date.now() }); store(); closeSheet(); render();
   } });
   $('#fn').focus();
 }
@@ -106,7 +108,7 @@ function caps(root) {
 }
 
 /* Nothing goes into Projects unless Save is pressed. */
-const content = c => JSON.stringify([c.parts, c.wires]);
+const content = c => JSON.stringify([c.parts, c.wires, ...(Object.keys(c.colours || {}).length ? [c.colours] : [])]);
 // is there work on the bench that would be lost?
 const dirty = () => { const c = DB.cur, s = DB.saved.find(x => x.name === c.origin); return (c.parts.length || c.wires.length) > 0 && (s ? c.name !== s.name || content(c) !== content(s) : content(c) !== (c.base ?? content(newBoard()))); };
 // tells one bench from another, so Undo knows whether it is stepping back within the same circuit
@@ -158,8 +160,8 @@ function freshBench() {
 function newProject() { guard(() => loadCircuit(newBoard())); }
 /* no answer in 3 seconds keeps it */
 function confirmDelete(name, yes, note = '') {
-  sheet(`<h3>Delete "${esc(name)}"?</h3><p>Are you sure you want to delete this? ${note}</p><div class="bar"><button class="danger" id="yes">Yes, delete</button><button data-close>Keep</button></div><div class="timer"><i></i></div><small>No answer in 3 seconds keeps it.</small>`, { yes: () => { closeSheet(); yes(); } });
-  const mine = $('#sheet'); setTimeout(() => { if (mine.id === 'sheet') closeSheet(); }, 3000); // a closed sheet loses its id
+  sheet(`<h3>Delete "${esc(name)}"?</h3><p>Are you sure you want to delete this? ${note}</p><div class="bar"><button class="danger" id="yes">Yes, delete</button><button data-close>Keep</button></div>${DB.notimer ? '' : '<div class="timer"><i></i></div><small>No answer in 3 seconds keeps it.</small>'}`, { yes: () => { closeSheet(); yes(); } });
+  const mine = $('#sheet'); if (!DB.notimer) setTimeout(() => { if (mine.id === 'sheet') closeSheet(); }, 3000); // a closed sheet loses its id
 }
 function emptyBench() { DB.cur = blank(); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = []; store(); render(); fit(); }
 function clearBench() {

@@ -1,16 +1,16 @@
 // node tests/phone.js <picture folder>   The real APK on the virtual phone "wbtest" (port 5590), never on a real phone.
 const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), assert = require('assert');
-const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.4.apk'), OLDV = process.env.OLDV || '2.3', OLD = path.join(__dirname, `../dist/Workbench_v${OLDV}.apk`), out = process.argv[2];
+const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.5.apk'), OLDV = process.env.OLDV || '2.4', OLD = path.join(__dirname, `../../Workbench_v${OLDV}.apk`), out = process.argv[2];
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const adb = (...a) => execFileSync(ADB, ['-s', 'emulator-5590', ...a], { maxBuffer: 1e8 }), sh = c => { try { return adb('shell', c).toString().trim(); } catch (e) { return String(e.stdout || '').trim(); } };
+const adb = (...a) => execFileSync(ADB, ['-s', 'emulator-' + (process.env.PORT || 5590), ...a], { maxBuffer: 1e8 }), sh = c => { try { return adb('shell', c).toString().trim(); } catch (e) { return String(e.stdout || '').trim(); } };
 const shot = n => fs.writeFileSync(path.join(out, n + '.png'), adb('exec-out', 'screencap', '-p'));
 let ws, seq = 0; const waiting = {};
 const send = (method, params) => new Promise((ok, no) => { waiting[++seq] = m => m.error ? no(Error(m.error.message)) : ok(m.result); ws.send(JSON.stringify({ id: seq, method, params })); });
 const js = async e => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception.description); return r.result.value; };
 async function connect() {
   for (let i = 0; i < 40; i++) try {
-    adb('forward', 'tcp:9335', 'localabstract:webview_devtools_remote_' + sh('pidof ' + PKG).split(' ')[0]);
-    const t = (await (await fetch('http://127.0.0.1:9335/json')).json()).find(x => x.type === 'page');
+    adb('forward', 'tcp:' + (9335 + (process.env.PORT || 5590) - 5590), 'localabstract:webview_devtools_remote_' + sh('pidof ' + PKG).split(' ')[0]);
+    const t = (await (await fetch(`http://127.0.0.1:${9335 + (process.env.PORT || 5590) - 5590}/json`)).json()).find(x => x.type === 'page');
     ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((a, b) => { ws.onopen = a; ws.onerror = b; });
     ws.onclose = () => Object.values(waiting).forEach(w => w({ error: { message: 'the page connection closed' } }));
     ws.onmessage = m => { m = JSON.parse(m.data); waiting[m.id]?.(m); };
@@ -32,7 +32,7 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
   assert(adb('emu', 'avd', 'name').toString().startsWith('wbtest'), 'port 5590 is not my virtual phone');
   fs.mkdirSync(out, { recursive: true });
   if (!process.env.ONLY || /installs over/.test(process.env.ONLY)) { sh('pm uninstall ' + PKG); adb('install', OLD); } sh('rm -rf /sdcard/Download/workbench* /sdcard/Download/Workbench'); adb('logcat', '-c'); let old; if (process.env.ONLY && !/installs over/.test(process.env.ONLY)) { sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); }
-  await ok('version 2.4 installs over the old version and keeps the work', async () => {
+  await ok('version 2.5 installs over the old version and keeps the work', async () => {
     sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); await wait(800);
     old = await js(`DB.cur = starterState(STARTERS[0]); DB.cur.wires.push(['a20', 'a25']); DB.saved = [{ ...starterState(STARTERS[2]), name: 'My rover' }]; DB.owned = { 'HC-SR04 distance': 3, 'Carbon film resistor ¼W@1000': 8 }; store(); JSON.stringify([DB.cur, DB.saved, DB.owned])`);
     ws.close(); sh('am force-stop ' + PKG); adb('install', '-r', APK); sh(`am start -W -n ${PKG}/.MainActivity`); await connect();
@@ -221,6 +221,42 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
     shot('25-zoomed-out'); await js(`mode=null; pending=[]; render(); 0`);
     await js(`DB.saved = []; save(); 0`); await settle(); await tapOn('#ok'); await relaunch(); assert(await js(`DB.saved.some(c => c.parts.some(p => p.part === 'ESP32 DevKit 38-pin' && p.seat))`), 'seat not saved');
     return 'sensor ' + h[0] + '-' + h[3] + ', ESP32 ' + eh[0] + ' and ' + eh[19];
+  });
+  await ok('2.5 turn: LED, chip and ESP32', async () => {
+    await js(`page='bench'; DB.cur = starterState(STARTERS[4]); mode=sel=null; changed(); render(); fit(); 0`); await settle();
+    const pins = n => js(`DB.cur.parts.find(p => p.part === '${n}').pins`), led = await pins('Red LED 5mm');
+    await js(`sel={part:DB.cur.parts.find(p=>p.part==='Red LED 5mm').id}; render(); 0`); await tapOn('[data-turn]'); assert.deepStrictEqual(await pins('Red LED 5mm'), [...led].reverse());
+    await tapOn('[data-undo]'); assert.deepStrictEqual(await pins('Red LED 5mm'), led);
+    await js(`sel={part:DB.cur.parts.find(p=>p.part==='NE555').id}; render(); 0`); await tapOn('[data-turn]'); assert.deepStrictEqual(await pins('NE555'), ['f8', 'f7', 'f6', 'f5', 'e5', 'e6', 'e7', 'e8']); shot('50-turned-chip');
+    await js(`DB.cur = blank(); DB.cur.parts.push({id:1,part:'TIP120',pins:['c12','c13','c14'],state:{}}); DB.cur.seq=2; changed(); sel={part:1}; render(); fit(); 0`); await tapOn('[data-turn]'); assert.deepStrictEqual(await pins('TIP120'), ['c14', 'c13', 'c12']); await tapOn('[data-move]');
+    assert((await js("$('#hint').textContent")).includes(await js("[...BYID.TIP120.pins].reverse().join(' ')")), 'turned hint'); await tapHole('b5'); assert.deepStrictEqual(await pins('TIP120'), ['b7', 'b6', 'b5']); shot('49-turned-transistor');
+    await js(`DB.cur = blank(); DB.cur.parts.push({id:DB.cur.seq++,part:'ESP32 DevKit 38-pin',x:0,y:0,seat:{c:'b',r:3},state:{}}); changed(); sel={part:1}; render(); fit(); 0`); await settle();
+    const before = await js('holesOf(DB.cur.parts[0])'); await tapOn('[data-turn]'); const after = await js('holesOf(DB.cur.parts[0])'); shot('51-turned-esp32');
+    assert.notDeepStrictEqual(after, before); assert.deepStrictEqual([...after].sort(), [...before].sort()); assert(await js('validDB(DB)'));
+  });
+  await ok('2.5 wire colour: choose, keep in the project, back to automatic', async () => {
+    await js(`page='bench'; DB.saved=[]; DB.cur = starterState(STARTERS[0]); mode=null; sel={wire:2}; changed(); render(); fit(); 0`); await tapOn('[data-paint]'); shot('52-colours'); await tapOn('#paint11');
+    assert.deepStrictEqual(await js('DB.cur.colours'), { 'L+3|a3': '#ff5fa2' }); assert(await js(`$('#dyn').innerHTML.includes('stroke="#ff5fa2"')`)); shot('53-pink-wire');
+    await js('save(); 0'); await tapOn('#ok'); assert.strictEqual(await js('DB.saved[0].colours["L+3|a3"]'), '#ff5fa2'); assert(await js('validDB(DB) && !dirty()'));
+    await js('sel={wire:2}; render(); 0'); await tapOn('[data-paint]'); await tapOn('#paintauto'); assert.strictEqual(await js('DB.cur.colours === undefined && dirty()'), true);
+  });
+  await ok('2.5 only parts I own', async () => {
+    await js(`DB.owned={'HC-SR04 distance':1}; DB.ownonly=false; page='bench'; render(); go('parts'); movePill(1); 0`); await tapOn('[data-set="ownonly"]'); assert.strictEqual(await js("document.querySelectorAll('#list [data-cat]').length"), 1); shot('54-owned');
+    await tapOn('#list [data-cat]'); assert.strictEqual(await js("document.querySelectorAll('#list [data-part]').length"), 1); await js("cat=null; render(); 0"); await tapOn('[data-set="ownonly"]'); assert(await js("document.querySelectorAll('#list [data-cat]').length") > 10);
+  });
+  await ok('2.5 search projects, rename a folder', async () => {
+    await js(`DB.folders=[{id:'fa',name:'Rover',made:1}]; DB.saved=[{...starterState(STARTERS[0]),name:'Alpha',folder:'fa'},{...starterState(STARTERS[1]),name:'Beta'}]; page='bench'; render(); go('projects'); movePill(2); 0`); await settle();
+    await tapOn('#prq'); await send('Input.insertText', { text: 'rover' }); await wait(300); assert.deepStrictEqual(await js("[document.querySelectorAll('#plist [data-folder]').length, document.querySelectorAll('#plist [data-load]').length]"), [1, 1]); shot('55-search');
+    await tapOn('#plist [data-folder]'); await tapOn('[data-renamefolder]'); await js("$('#fn').value='My robots'; 0"); await tapOn('#ok'); assert.deepStrictEqual(await js("[DB.folders[0].name, DB.saved[0].folder]"), ['My robots', 'fa']); shot('56-renamed');
+  });
+  await ok('2.5 settings and the settle warning', async () => {
+    await js("page='bench'; render(); go('tools'); movePill(3); 0"); await settle();
+    for (const k of ['noauto', 'noshaky', 'plainwires', 'nosnap', 'nomotion', 'notimer']) { await js(`document.querySelector('[data-set="${k}"]').scrollIntoView({block:'center'}); 0`); await tapOn(`[data-set="${k}"]`); assert.strictEqual(await js('DB.' + k), true, k); }
+    shot('57-settings'); await js("document.querySelector('[data-speed]').scrollIntoView({block:'center'}); 0"); await tapOn('[data-speed]'); assert.strictEqual(await js('DB.speed'), .5);
+    await js("confirmDelete('x', () => {}); 0"); await wait(3600); assert(await js("!!$('#sheet')"), 'question stays open'); await js('closeSheet(); 0');
+    await relaunch(); assert.deepStrictEqual(await js('[DB.noauto, DB.nomotion, DB.speed]'), [true, true, .5]);
+    await js(`for (const k of ['noauto','noshaky','plainwires','nosnap','nomotion','notimer','speed']) delete DB[k]; DB.cur = starterState(STARTERS[0]); changed(); start(); 0`); await wait(1500); assert.strictEqual(await js("$('#pw').textContent"), 'Power On');
+    await js("sim.step = function () { this.rough = 9; return []; }; 0"); await wait(700); assert.strictEqual(await js("$('#pw').textContent"), 'Readings May Be Wrong'); shot('58-unsettled'); await js('powered=false; sim=null; render(); 0');
   });
   await ok('no errors in the log', async () => { const log = sh(`logcat -d -s chromium:E AndroidRuntime:E Workbench:* "*:S"`); const lines = log.split('\n').filter(l => /Uncaught|FATAL|Workbench/.test(l)); assert(!lines.length, lines[0]); });
   console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);

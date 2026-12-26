@@ -32,7 +32,7 @@ class Sim {
     // the first supply's minus (or first board's GND) is 0 V, so unconnected inputs really read low
     let src = this.parts.find(p => p.model === 'battery'), ref = src && src.n[1];
     if (!src) { src = this.parts.find(p => p.model === 'mcu'); ref = src && src.n[src.def.pins.findIndex(x => /^GND/.test(x))]; }
-    this.ref = ref ?? null; this.unstable = false;
+    this.ref = ref ?? null; this.unstable = false; this.rough = 0;
   }
   step() {
     const N = this.v.length, prev = this.v; let x = Float64Array.from(prev), ok = false, A, b;
@@ -58,7 +58,7 @@ class Sim {
       let worst = 0; for (let i = 0; i < N; i++) { const d = nx[i] - x[i]; worst = Math.max(worst, Math.abs(d)); }
       x = nx; ok = worst < 1e-5 && !limited && it > 0;
     }
-    this.unstable = !ok;
+    this.unstable = !ok; this.rough = ok ? Math.max(0, this.rough - .05) : Math.min(20, this.rough + 1);
     for (let i = 0; i < N; i++) if (!Number.isFinite(x[i])) x[i] = 0;
     this.v = x; this.t += this.dt;
     const burns = [];
@@ -69,6 +69,8 @@ class Sim {
     });
     return burns.sort((a, b) => (a.part.model === 'battery') - (b.part.model === 'battery'));   // blame the part before the supply
   }
+  // one unsettled step while something switches is normal; several mean the readings cannot be trusted
+  get shaky() { return this.rough >= 3; }
   run(ms) { for (let i = 0; i < ms; i++) { const b = this.step(); if (b.length) return b; } return []; }
 }
 // read a voltage without creating a new net

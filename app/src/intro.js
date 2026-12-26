@@ -3,7 +3,7 @@
 const FACE = `<svg viewBox="21 21 66 66"><path fill="#1A1D21" d="M21 21h66v66H21z"/><path fill="#E9E6DC" d="M30,34h48v40h-48z"/><path fill="#3D3A33" d="M36,40h4v4h-4zM46,40h4v4h-4zM58,40h4v4h-4zM68,40h4v4h-4zM36,64h4v4h-4zM46,64h4v4h-4zM58,64h4v4h-4zM68,64h4v4h-4z"/><path fill="none" d="M38,42Q42,62 54,54" stroke="#E0453B" stroke-width="4" stroke-linecap="round"/><path fill="#FF4A3D" d="M54,54m-9,0a9,9 0,1 0,18 0a9,9 0,1 0,-18 0"/><path fill="none" d="M54,54Q68,48 70,66" stroke="#2F9E44" stroke-width="4" stroke-linecap="round"/></svg>`;
 let endIntro = () => { };
 function intro(hold) {
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  if (DB.nomotion || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   let el = document.querySelector('#intro');
   if (!el) {
     el = document.createElement('div'); el.id = 'intro'; el.setAttribute('aria-hidden', 'true');

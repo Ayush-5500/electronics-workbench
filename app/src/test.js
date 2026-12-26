@@ -141,3 +141,11 @@ for (const d of PARTS) { const i = V.partInfo(d), t = [i.does, i.mistake, i.need
 c = circ([['Red LED 5mm', ['d7', 'd8']], res('b3', 'b7', 330)], [['R-5', 'a8'], ['R+5', 'a3']]);
 assert.deepStrictEqual(V.wireKinds(c), ['gnd', 'v5'], 'rail wires with no supply on that rail');
 console.log('2.3 ok');
+
+/* version 2.5: turning parts, the settle warning */
+const tb = S.turnedSpec(es), th = S.seatHoles(tb, { c: 'b', r: 3 }), h0 = S.seatHoles(es, { c: 'b', r: 3 });
+assert.deepStrictEqual([...th].sort(), [...h0].sort(), 'a turned ESP32 uses the same holes'); assert.strictEqual(th[big.pins.indexOf('3V3')], 'i21'); assert.deepStrictEqual(S.turnedSpec(tb).at, es.at);
+assert.deepStrictEqual(S.turnPins({ shape: 'dip' }, ['e1', 'e2', 'f2', 'f1']), ['f2', 'f1', 'e1', 'e2']);
+assert.deepStrictEqual(S.turnPins({ shape: 'two' }, ['a1', 'a5']), ['a5', 'a1']);
+{ const s = new fresh.Sim({ parts: [], wires: [] }, {}); s.rough = 2.9; assert(!s.shaky); s.rough = 3; assert(s.shaky); }
+console.log('2.5 ok');
