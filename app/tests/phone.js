@@ -1,0 +1,152 @@
+// node tests/phone.js <picture folder>   The real APK on the virtual phone "wbtest" (port 5590), never on a real phone.
+const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), assert = require('assert');
+const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.1.apk'), OLD = path.join(__dirname, '../dist/Workbench_v2.0.apk'), out = process.argv[2];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const adb = (...a) => execFileSync(ADB, ['-s', 'emulator-5590', ...a], { maxBuffer: 1e8 }), sh = c => { try { return adb('shell', c).toString().trim(); } catch (e) { return String(e.stdout || '').trim(); } };
+const shot = n => fs.writeFileSync(path.join(out, n + '.png'), adb('exec-out', 'screencap', '-p'));
+let ws, seq = 0; const waiting = {};
+const send = (method, params) => new Promise((ok, no) => { waiting[++seq] = m => m.error ? no(Error(m.error.message)) : ok(m.result); ws.send(JSON.stringify({ id: seq, method, params })); });
+const js = async e => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception.description); return r.result.value; };
+async function connect() {
+  for (let i = 0; i < 40; i++) try {
+    adb('forward', 'tcp:9335', 'localabstract:webview_devtools_remote_' + sh('pidof ' + PKG).split(' ')[0]);
+    const t = (await (await fetch('http://127.0.0.1:9335/json')).json()).find(x => x.type === 'page');
+    ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((a, b) => { ws.onopen = a; ws.onerror = b; });
+    ws.onclose = () => Object.values(waiting).forEach(w => w({ error: { message: 'the page connection closed' } }));
+    ws.onmessage = m => { m = JSON.parse(m.data); waiting[m.id]?.(m); };
+    await js('DB.v'); await js('typeof endIntro === "function" && endIntro(); 0'); await wait(500); return;
+  } catch { await wait(500); }
+  throw Error('the page did not open');
+}
+const touch = (type, pts) => send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+const tapAt = async (x, y) => { await touch('touchStart', [[x, y]]); await wait(40); await touch("touchEnd", []); await wait(700); };
+const tapOn = async sel => { for (let i = 0; i < 30 && !(await js(`!!document.querySelector(${JSON.stringify(sel)})`)); i++) await wait(300); await wait(500); const r = await js(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)throw Error("missing "+${JSON.stringify(sel)}+" on "+page);const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); await tapAt(...r); };
+const settle = () => wait(900);
+const hole = h => js(`(()=>{const [x,y]=holeXY('${h}'),s=$('#stage').getBoundingClientRect(),k=s.width/view.w;return [s.x+(x-view.x)*k,s.y+(y-view.y)*k]})()`);
+const tapHole = async h => tapAt(...await hole(h));
+const swipe = async (a, b) => { await touch('touchStart', [a]); for (let i = 1; i <= 8; i++) await touch('touchMove', [[a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8]]); await touch('touchEnd', []); await wait(400); };
+const pinch = async (c, from, to) => { const p = d => [[c[0] - d, c[1]], [c[0] + d, c[1]]]; await touch('touchStart', p(from)); for (let i = 1; i <= 8; i++) await touch('touchMove', p(from + (to - from) * i / 8)); await touch('touchEnd', []); await wait(400); };
+let bad = 0;
+const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONLY).test(n)) return; try { const r = await f(); console.log('ok   ' + n + (r ? ` (${r})` : '')); } catch (e) { bad++; console.log("FAIL " + n + ": " + e.message.split("\n").slice(0, process.env.ONLY ? 40 : 1).join("\n")); } };
+(async () => {
+  assert(adb('emu', 'avd', 'name').toString().startsWith('wbtest'), 'port 5590 is not my virtual phone');
+  fs.mkdirSync(out, { recursive: true });
+  if (!process.env.ONLY || /installs over/.test(process.env.ONLY)) { sh('pm uninstall ' + PKG); adb('install', OLD); } adb('logcat', '-c'); let old; if (process.env.ONLY && !/installs over/.test(process.env.ONLY)) { sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); }
+  await ok('version 2.1 installs over version 2.0 and keeps the work', async () => {
+    sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); await wait(800);
+    old = await js(`DB.cur = starterState(STARTERS[0]); DB.cur.wires.push(['a20', 'a25']); DB.saved = [{ ...starterState(STARTERS[2]), name: 'My rover' }]; DB.owned = { 'HC-SR04 distance': 3, 'Carbon film resistor ¼W@1000': 8 }; store(); JSON.stringify([DB.cur, DB.saved, DB.owned])`);
+    ws.close(); sh('am force-stop ' + PKG); adb('install', '-r', APK); sh(`am start -W -n ${PKG}/.MainActivity`); await connect();
+    const [cur, saved, owned] = JSON.parse(old), now = await js('DB'); assert.deepStrictEqual([now.cur.parts.length, now.owned], [1, owned]); assert.deepStrictEqual(now.saved.map(c => c.name), [...saved.map(c => c.name), cur.name]); assert.deepStrictEqual(now.saved.at(-1).wires, cur.wires); await js(`DB = { ...DB, cur: newBoard(), saved: [], owned: {} }; store(); render(); fit(); 0`); ws.close(); sh('am force-stop ' + PKG);
+  });
+  await ok('app opens with the animation', async () => { const r = sh(`am start -W -n ${PKG}/.MainActivity`); await wait(500); shot('00-opening'); await connect(); await wait(800); shot('01-bench'); return (r.match(/TotalTime: (\d+)/) || [])[1] + ' ms'; });
+  await ok('build an LED circuit by touch', async () => {
+    for (const [part, holes] of [['Carbon film resistor ¼W', ['b3', 'b7']], ['Red LED 5mm', ['d7', 'd8']]]) {
+      await tapOn('[data-add]'); await tapOn('#q'); await send('Input.insertText', { text: part }); await wait(300); await tapOn(`#list [data-part="${part}"]`); await settle(); await tapOn('[data-place]'); await settle();
+      for (const h of holes) await tapHole(h);
+    }
+    await tapOn('[data-mode="wire"]'); for (const h of ['L+3', 'a3', 'a8', 'L-8']) await tapHole(h); await tapOn('[data-cancel]');
+    assert.strictEqual(await js('DB.cur.parts.length'), 3); assert.strictEqual(await js('DB.cur.wires.length'), 4);
+  });
+  await ok('set 330 ohm, power on, LED lights at about 9 mA', async () => {
+    await tapHole('b5'); assert(await js('!!$("[data-value]")'), 'no value box'); await js(`const i=$('[data-value]'); i.value='330'; i.dispatchEvent(new Event('change',{bubbles:true}))`); await wait(200); await tapOn('#hint [data-cancel]');
+    await tapOn('[data-power]'); await wait(900); const ma = await js('live(DB.cur.parts[2].id).i*1000'); assert(ma > 8 && ma < 10, 'LED ' + ma + ' mA'); shot('02-led-on'); return ma.toFixed(1) + ' mA';
+  });
+  await ok('meter reads the LED voltage', async () => { await tapOn('[data-mode="meter"]'); await tapHole('e7'); await wait(500); const t = await js(`$('#meter strong').textContent`); assert(/^(1\.9|2\.0)\d V$/.test(t), t); shot('03-meter'); await tapOn('[data-cancel]'); return t; });
+  await ok('pinch zooms, and a wire still lands on the right holes', async () => {
+    const w = await js('view.w'), c = await hole('c10'); await pinch(c, 40, 110); const w2 = await js('view.w'); assert(w2 < w * .6, `${w} -> ${w2}`);
+    await tapOn('[data-mode="wire"]'); await tapHole('b12'); await tapHole('e14'); await tapOn('[data-cancel]'); assert.deepStrictEqual(await js('DB.cur.wires.at(-1)'), ['b12', 'e14']); shot('04-zoomed');
+    await tapOn('[data-undo]'); assert.strictEqual(await js('DB.cur.wires.length'), 4); await tapOn('[data-fit]');
+  });
+  await ok('LED with no resistor is stopped with a fix', async () => {
+    await tapOn('[data-power]'); await tapOn('[data-mode="wire"]'); await tapHole('c3'); await tapHole('c7'); await tapOn('[data-cancel]'); await tapOn('[data-power]'); await wait(700);
+    assert(await js('!!$("#sheet")'), 'no warning ' + await js('JSON.stringify([page,mode,powered,DB.cur.wires,DB.cur.parts.map(p=>p.pins),$("#hint")?.textContent])')); shot('05-warning'); const t = await js('$("#sheet").textContent'); assert(/LED/.test(t), t); await settle(); await tapOn('#sheet [data-close]'); await tapOn('[data-undo]');
+  });
+  await ok('the offered resistor saves the LED', async () => {
+    const before = await js('JSON.stringify(DB.cur)'); await js(`powered = false; sim = null; DB.cur.wires.push(['c3', 'c7']); render(); 0`); await settle();
+    await tapOn('[data-power]'); await settle(); await tapOn('#sheet [data-fix]'); await settle(); await tapOn('[data-power]'); await wait(1500);
+    const r = await js(`JSON.stringify([powered, !!document.querySelector('#sheet'), live(DB.cur.parts[2].id)?.i * 1000, DB.cur.parts.at(-1).state.value])`), [on, warned, ma, ohm] = JSON.parse(r);
+    assert(on && !warned && ma > 5 && ma < 20, r); await js(`powered = false; sim = null; DB.cur = ${before}; store(); render(); 0`); await settle(); return ohm + ' ohm, ' + ma.toFixed(1) + ' mA';
+  });
+  await ok('Move then leaving the page keeps the part', async () => {
+    const before = await js('JSON.stringify(DB.cur.parts)'); await tapHole('b5'); await tapOn('[data-move]'); await tapOn('#nav b:nth-of-type(2)'); await tapOn('#nav b:nth-of-type(1)'); assert.strictEqual(await js('JSON.stringify(DB.cur.parts)'), before);
+  });
+  await ok('build-it-for-real names each leg', async () => {
+    await tapOn('#nav b:nth-of-type(3)'); await tapOn('[data-build]'); await settle(); await tapOn('[data-guide="1"]'); await tapOn('[data-guide="1"]'); const t = await js(`$('#hint').textContent`); shot('13-steps'); assert(/\+ leg d7/.test(t), t); await tapOn('[data-cancel]'); return t.slice(1, 60);
+  });
+  await ok('parts page, groups, and a sideways swipe does not change page', async () => {
+    await tapOn('#nav b:nth-of-type(2)'); await js(`query='';cat=null;render()`); await wait(500); shot('06-parts');
+    await swipe([340, 400], [40, 400]); await swipe([40, 400], [340, 400]); assert.strictEqual(await js('page'), 'parts'); return await js('PARTS.length') + ' parts';
+  });
+  await ok('add an owned sensor with + and see it in both lists', async () => {
+    await tapOn('[data-tab="own"]'); await tapOn('[data-newown]'); await send('Input.insertText', { text: 'dht11' }); await wait(300); await settle(); await tapOn('[data-pickown]'); shot('07-add'); await settle(); await tapOn('#oadd'); await wait(500);
+    assert(await js('$("#list").textContent.includes("Sensors") && $("#list").textContent.includes("DHT11")')); shot('08-own');
+    await tapOn('[data-tab="all"]'); assert(await js('$("#list").textContent.includes("You Own 1")'));
+  });
+  await ok('projects and tools pages open; starter loads and runs', async () => {
+    await tapOn('#nav b:nth-of-type(3)'); shot('09-projects'); await tapOn('[data-starter="2"]'); await tapOn('[data-power]'); await wait(900); assert(await js('powered'), 'stopped'); shot('10-rover');
+    await tapOn('[data-mode="meter"]'); await tapHole('e13'); await wait(600); const v = await js(`$('#meter strong').textContent`); assert(/^3\.[23]\d V$/.test(v), v); await tapOn('#nav b:nth-of-type(4)'); await wait(2000); shot('11-tools'); assert(await js(`document.querySelectorAll('#page [data-tool]').length === 7`)); return 'ESP32 pin sees ' + v;
+  });
+  await ok('slide the bottom bar', async () => { const n = await js(`[...document.querySelectorAll('#nav b')].map(b=>{const r=b.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})`); await swipe(n[3], n[0]); assert.strictEqual(await js('page'), 'bench'); });
+  await ok('Back button goes to the bench first', async () => { await tapOn('#nav b:nth-of-type(4)'); sh('input keyevent 4'); await wait(700); assert.strictEqual(await js('page'), 'bench'); });
+  const relaunch = async () => { ws.close(); sh('am force-stop ' + PKG); sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); };
+  await ok('closing and opening gives a new bench, the old one is in Projects', async () => {
+    await js(`DB.cur.wires.push(['a20', 'a25']); store(); 0`); const before = await js('DB'); await relaunch(); const now = await js('DB'); assert.deepStrictEqual([now.cur.parts.length, now.owned], [1, before.owned]); assert(now.saved.some(c => JSON.stringify(c.wires) === JSON.stringify(before.cur.wires)), 'old bench lost ' + JSON.stringify([before.cur, before.saved.map(c => c.name), now.saved.map(c => c.name), await js('content(starterState(STARTERS[2]))')]));
+    await relaunch(); assert.strictEqual(await js('DB.saved.length'), now.saved.length, 'an untouched bench was saved'); await js(`loadCircuit(starterState(STARTERS[1])); 0`); await relaunch(); assert.strictEqual(await js('DB.saved.length'), now.saved.length, 'an untouched starter was saved');
+  });
+  await ok('backup opens the file saver', async () => { await tapOn('#nav b:nth-of-type(4)'); await wait(500); await js(`$('#page').scrollTop=999`); await wait(300); await js(`DB.cur.wires.push(['a1', 'a5']); 0`); await tapOn('[data-tool="backup"]'); await wait(2500); shot('12-backup'); assert(/documentsui/i.test(sh("dumpsys activity activities | grep -m3 topResumedActivity")), 'no file screen'); });
+  const ui = async re => { for (let i = 0; i < 12; i++) { sh('uiautomator dump /sdcard/ui.xml'); const m = [...sh('cat /sdcard/ui.xml').matchAll(/<node[^>]*?text="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].find(m => re.test(m[1])); if (m) { sh(`input tap ${(+m[2] + +m[4]) / 2} ${(+m[3] + +m[5]) / 2}`); await wait(2500); return; } await wait(1000); } throw Error('not on screen: ' + re); };
+  await ok('backup saved to a real file and restored from it', async () => {
+    assert(await js(`DB.cur.wires.some(w => w[0] === 'a1')`), 'the file screen reset the bench'); const saved = await js('JSON.stringify(DB)'); await ui(/^save$/i); const file = sh('ls /sdcard/Download/'); assert(/workbench-backup/.test(file), 'no file: ' + file);
+    await js(`DB.owned = {}; store(); 0`); await tapOn('[data-tool="restore"]'); await wait(2500); await ui(/workbench-backup/); await settle(); await tapOn('#yes'); await settle(); assert.strictEqual(await js('JSON.stringify(DB)'), saved);
+  });
+  await ok('a bad backup file changes nothing', async () => { const before = await js('JSON.stringify(DB)'); await js(`restored('{"app":"workbench","v":1}'); restored('junk'); 0`); assert.strictEqual(await js('JSON.stringify(DB)'), before); assert(await js('!document.querySelector("#sheet")')); });
+  await ok('open a group, see a part picture and pin rows, Back returns', async () => {
+    await js(`page='bench'; arranging=null; cat=null; query=''; tab='all'; closeSheet(); render(); movePill(0); 0`); await settle(); await tapOn('#nav b:nth-of-type(2)'); await settle(); await tapOn('[data-cat="boards"]'); await settle(); shot('14-group');
+    await tapOn('#list [data-part="ESP32 DevKit 38-pin"]'); await settle(); shot('15-part'); assert.strictEqual(await js(`document.querySelectorAll('#sheet .pins').length`), 2); assert(await js(`!!$('#sheet .photo svg')`)); assert(await js(`[...document.querySelectorAll('#sheet .pins, #sheet .pins span')].every(e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1)`), 'pin names cut off');
+    sh('input keyevent 4'); await settle(); sh('input keyevent 4'); await settle(); assert(await js(`cat === null && page === 'parts' && !!$('[data-cat="boards"]')`));
+    assert.deepStrictEqual(await js(`[...document.querySelectorAll('#page [data-cat]')].slice(0,4).map(e=>e.dataset.cat)`), ['boards', 'sensors', 'transistors', 'displays']);
+  });
+  const drag = async (from, to) => { const at = async i => js(`(()=>{const r=document.querySelectorAll('#sort .grip')[${i}].getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); const a = await at(from), b = await at(to); await touch('touchStart', [a]); await wait(100); for (let i = 1; i <= 10; i++) { await touch('touchMove', [[a[0], a[1] + (b[1] - a[1] - 20) * i / 10]]); await wait(60); } await wait(300); await touch('touchEnd', []); await wait(500); };
+  await ok('reorder groups and parts, and it survives a restart', async () => {
+    await tapOn('#nav b:nth-of-type(4)'); await settle(); await tapOn('[data-tool="arrange"]'); await settle(); await drag(2, 0); shot('16-arrange');
+    const g = await js('DB.catOrder.slice(0,3)'); assert.strictEqual(g[0], 'transistors', g.join());
+    await tapOn('[data-arrange="sensors"]'); await settle(); await tapOn('#sort .row:nth-child(5) [data-totop]'); const first = await js('DB.partOrder.sensors[0]');
+    ws.close(); sh('am force-stop ' + PKG); sh(`am start -W -n ${PKG}/.MainActivity`); await connect();
+    assert.strictEqual(await js('partsIn("sensors")[0].name'), first); assert.strictEqual(await js('catList()[0][0]'), 'transistors'); await js('delete DB.catOrder; delete DB.partOrder; store(); 0'); return first;
+  });
+  await ok('Parts I want: add, change, move to owned', async () => {
+    await tapOn('#nav b:nth-of-type(2)'); await settle(); await tapOn('[data-tab="want"]'); await settle(); await tapOn('[data-newown]'); await settle(); await send('Input.insertText', { text: 'sg90' }); await wait(400); await tapOn('#sheet [data-pickown]'); await settle(); await tapOn('#oadd'); await settle();
+    assert(await js('!!$(".wantrow")'), await js('JSON.stringify([tab, query, DB.want, $("#sheet")?.textContent.slice(0, 200)])'));
+    await tapOn('#page .wantrow [data-by="1"]'); shot('17-want'); assert.strictEqual(await js('DB.want["SG90 servo"]'), 2); const had = await js('DB.owned["SG90 servo"]||0'); await tapOn('[data-got]'); await settle(); assert.strictEqual(await js('DB.owned["SG90 servo"]'), had + 2); assert(await js('!DB.want["SG90 servo"]'));
+  });
+  await ok('Clear saves a copy, Delete does not, Undo brings it back', async () => {
+    await js(`DB.saved = []; loadCircuit(starterState(STARTERS[0])); 0`); await settle(); await tapOn('[data-clear]'); await settle(); assert.deepStrictEqual(await js('[DB.cur.parts.length, DB.saved.map(c=>c.name)]'), [0, ['Light your first LED']]); shot('18-cleared');
+    await tapOn('[data-undo]'); await settle(); assert.strictEqual(await js('DB.cur.parts.length'), 3);
+    await tapOn('[data-wipe]'); await settle(); await tapOn('#yes'); await settle(); assert.deepStrictEqual(await js('[DB.cur.parts.length, DB.saved.length]'), [0, 1]); await tapOn('[data-undo]'); await settle(); assert.strictEqual(await js('DB.cur.parts.length'), 3);
+  });
+  await ok('Meter off removes the box and the graph still has its point', async () => {
+    await tapOn('[data-power]'); await settle(); await tapOn('[data-mode="meter"]'); await tapHole('e7'); await wait(600); assert(await js(`!$('#meter').hidden`)); await tapOn('[data-mode="meter"]'); await settle(); assert(await js(`$('#meter').hidden && probe === 'e7'`)); await tapOn('[data-power]');
+  });
+  await ok('delete a saved project, remove a starter and bring it back', async () => {
+    await tapOn('#nav b:nth-of-type(3)'); await settle(); shot('19-projects'); await tapOn('[data-drop="0"]'); await settle(); await tapOn('#yes'); await settle(); assert.strictEqual(await js('DB.saved.length'), 0);
+    await tapOn('[data-hide="1"]'); await wait(4000); assert(await js(`!document.querySelector('#sheet') && !!document.querySelector('#page [data-starter="1"]')`), 'no answer must keep it'); await tapOn('[data-hide="1"]'); await tapOn('#yes'); await settle(); assert(await js(`!document.querySelector('#page [data-starter="1"]')`)); await tapOn('[data-unhide]'); await settle(); assert(await js(`!!document.querySelector('#page [data-starter="1"]')`));
+    return await js(`$('#page [data-starter="0"] b').textContent`);
+  });
+  await ok('Back leaves the app, reopening plays the animation and the app still works', async () => {
+    await js(`closeSheet(); page='bench'; mode=sel=guide=null; render(); movePill(0); 0`); await settle(); sh('input keyevent 4'); await wait(1500); sh(`am start -W -n ${PKG}/.MainActivity`); await wait(5000);
+    assert(await js(`!document.querySelector('#intro')`), 'the opening screen stayed'); assert.deepStrictEqual(await js('[page, DB.cur.parts.length]'), ['bench', 1]); await tapOn('#nav b:nth-of-type(2)'); await settle(); assert.strictEqual(await js('page'), 'parts');
+  });
+  await ok('+ starts a new project and keeps the old one', async () => {
+    await js(`DB.saved = []; loadCircuit(starterState(STARTERS[0])); DB.cur.name = 'Mine'; DB.cur.wires.push(['a20', 'a25']); store(); 0`); await settle(); await tapOn('#nav b:nth-of-type(3)'); await settle(); shot('20-projects'); await tapOn('[data-blank]'); await settle();
+    assert.deepStrictEqual(await js('[page, DB.cur.parts.length, DB.saved.map(c => c.name)]'), ['bench', 1, ['Mine']]);
+    await tapOn('#nav b:nth-of-type(3)'); await settle(); await tapOn('[data-drop="0"]'); await settle(); shot('21-confirm'); await wait(3000); assert.strictEqual(await js('DB.saved.length'), 1); await tapOn('#nav b:nth-of-type(4)'); await settle(); shot('22-tools');
+  });
+  await ok('+ on an untouched or just-deleted board adds nothing', async () => {
+    const plus = async () => { await js(`page='projects'; render(); movePill(2); 0`); await settle(); await tapOn('[data-blank]'); await settle(); };
+    await js(`DB.saved = []; DB.cur = newBoard(); store(); 0`); await plus(); assert.strictEqual(await js('DB.saved.length'), 0, 'empty board saved');
+    await js(`loadCircuit(starterState(STARTERS[0])); 0`); await plus(); assert.strictEqual(await js('DB.saved.length'), 0, 'untouched starter saved');
+    await js(`DB.saved = [{ ...starterState(STARTERS[0]), name: 'Gone' }]; DB.saved[0].wires.push(['a20', 'a25']); loadCircuit(DB.saved[0]); page='projects'; render(); movePill(2); 0`); await settle(); await tapOn('[data-drop="0"]'); await tapOn('#yes'); await settle(); await plus(); assert.strictEqual(await js('DB.saved.length'), 0, 'deleted project came back');
+  });
+  await ok('no errors in the log', async () => { const log = sh(`logcat -d -s chromium:E AndroidRuntime:E Workbench:* "*:S"`); const lines = log.split('\n').filter(l => /Uncaught|FATAL|Workbench/.test(l)); assert(!lines.length, lines[0]); });
+  console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
+})();

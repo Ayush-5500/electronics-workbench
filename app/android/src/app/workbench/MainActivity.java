@@ -1,0 +1,114 @@
+package app.workbench;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.View;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import org.json.JSONObject;
+
+/** Shows the page packed inside the app, passes Back to it, and reads and writes backup files the user picks. */
+public class MainActivity extends Activity {
+    private static final int SAVE = 1, OPEN = 2;
+    private WebView web;
+    private boolean left; // closed with Back, so the next start plays the opening again
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        smoothest();
+        show("");
+    }
+
+    /** Ask for the screen's fastest refresh rate; some phones hold a WebView at 60. */
+    private void smoothest() {
+        float best = 60;
+        for (float r : getWindowManager().getDefaultDisplay().getSupportedRefreshRates()) best = Math.max(best, r);
+        android.view.WindowManager.LayoutParams p = getWindow().getAttributes();
+        p.preferredRefreshRate = best;
+        getWindow().setAttributes(p);
+    }
+
+    private void show(String mark) {
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF0B0D10);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setTextZoom(100);
+        web.addJavascriptInterface(this, "Phone");
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+            /** If Android kills the page to free memory, build a new one instead of closing the app. */
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                Log.w("Workbench", "page process gone, rebuilding");
+                if (v == web && !isFinishing()) { show("#keep"); v.destroy(); }
+                return true;
+            }
+        });
+        setContentView(web);
+        web.loadUrl("file:///android_asset/index.html" + mark);
+    }
+
+    @JavascriptInterface public String get(String key) { return getSharedPreferences("page", MODE_PRIVATE).getString(key, null); }
+    /** Returns only when it is safely on the phone. */
+    @JavascriptInterface public boolean keep(String key, String json) { return getSharedPreferences("page", MODE_PRIVATE).edit().putString(key, json).commit(); }
+
+    @JavascriptInterface public void backup(final String text) {
+        keep("pending-backup", text); // survives if Android closes us while the file picker is open
+        runOnUiThread(() -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).putExtra(Intent.EXTRA_TITLE, "workbench-backup.json").setType("application/json"), SAVE));
+    }
+
+    @JavascriptInterface public void restore() {
+        runOnUiThread(() -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), OPEN));
+    }
+
+    private void pick(Intent i, int code) {
+        try { startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), code); }
+        catch (Exception e) { say("No file app was found on this phone."); }
+    }
+
+    private void say(String text) { web.evaluateJavascript("toast(" + JSONObject.quote(text) + ")", null); }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            if (code == SAVE) {
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) { out.write(get("pending-backup").getBytes("UTF-8")); }
+                say("Backup saved.");
+            } else if (code == OPEN) {
+                ByteArrayOutputStream all = new ByteArrayOutputStream();
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    byte[] buf = new byte[8192];
+                    for (int n; (n = in.read(buf)) > 0; ) { all.write(buf, 0, n); if (all.size() > 5_000_000) { say("That file is too large to be a backup."); return; } }
+                }
+                web.evaluateJavascript("restored(" + JSONObject.quote(all.toString("UTF-8")) + ")", null);
+            }
+        } catch (Exception e) {
+            Log.w("Workbench", "backup file", e);
+            say(code == SAVE ? "The backup could not be saved." : "That file could not be read.");
+        }
+    }
+
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("back()", went -> { if (!"true".equals(went)) { left = true; moveTaskToBack(true); } });
+    }
+
+    @Override protected void onStop() { if (left) web.evaluateJavascript("intro(true)", null); super.onStop(); }
+    @Override protected void onStart() { super.onStart(); if (left) { left = false; web.evaluateJavascript("freshBench(); intro()", null); } }
+
+    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
+}

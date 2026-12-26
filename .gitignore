@@ -1,0 +1,6 @@
+app/dist/
+app/android/build/
+*.jks
+*.apk
+key/
+password.txt
