@@ -29,7 +29,7 @@ Needs Node.js, a JDK and the Android SDK (no Gradle).
 cd app
 node build.js
 node src/test.js
-powershell -File android/build.ps1 -VersionCode 4 -VersionName 2.2 -Private <folder with your own workbench.jks and password.txt>
+powershell -File android/build.ps1 -VersionCode 5 -VersionName 2.3 -Private <folder with your own workbench.jks and password.txt>
 ```
 
-The source here is version 2.2.
+The source here is version 2.3.

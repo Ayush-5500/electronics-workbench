@@ -118,3 +118,26 @@ assert.notStrictEqual(S.seatHoles(us1, S.findSeat(us1, 100, 210, new Set(['c10']
 assert.strictEqual(S.findSeat(us1, 420, 210, new Set(), []), null, 'beside the board it stays free');
 for (const n of ['5V bench supply', 'SG90 servo', 'Arduino Uno R3', 'L298N motor driver']) assert.strictEqual(S.seatSpec(BYID[n], ART.layout(BYID[n])), null, n + ' must not plug in');
 console.log('plug-in ok', seatable);
+
+/* version 2.3: joined points, wire colours, resistance, part cards */
+const fresh = require('./engine.js'); global.netName = fresh.netName;
+const src = ['engine', 'learn'].map(n => fs.readFileSync(__dirname + '/' + n + '.js', 'utf8').replace(/^if \(typeof module.*$/m, '')).join('\n');
+const si = (v, u) => +v.toPrecision(3) + ' ' + u;
+const V = new Function('si', src + ';return { joined, wireKinds, ohmsBetween, partInfo }')(si);
+const circ = (list, wires) => ({ parts: list.map(([name, pins, state = {}], id) => ({ id, def: BYID[name], pins, state })), wires });
+const res = (a, b, value) => ['Carbon film resistor ¼W', [a, b], { value }];
+let c = circ([res('a1', 'a5', 1000), res('b5', 'b9', 2000), res('c1', 'c9', 3000)], [['j20', 'd9']]);
+assert.strictEqual(V.joined(c)('a9'), V.joined(c)('j20')); assert.notStrictEqual(V.joined(c)('a9'), V.joined(c)('a1'));
+near(V.ohmsBetween(c, 'a1', 'a9'), 1500, .1, 'series beside parallel'); near(V.ohmsBetween(c, 'a1', 'j20'), 1500, .1, 'through a wire');
+assert.strictEqual(V.ohmsBetween(c, 'a1', 'e1'), 0); assert.strictEqual(V.ohmsBetween(c, 'a1', 'a30'), Infinity);
+c = circ([['Push button 6mm', ['a1', 'a3']]], []); assert.strictEqual(V.ohmsBetween(c, 'a1', 'a3'), Infinity); c.parts[0].state.on = true; assert(V.ohmsBetween(c, 'a1', 'a3') < 1);
+c = circ([['Electrolytic capacitor 16V', ['a1', 'a3']]], []); assert.strictEqual(V.ohmsBetween(c, 'a1', 'a3'), Infinity);
+const sonar = BYID['HC-SR04 distance'], board = BYID['ESP32 DevKit 38-pin'], at = (d, i, n) => d.pins.map((x, k) => n[x] || 'm' + i + '.' + k);
+c = circ([sup.map((x, k) => k ? ['L+1', 'L-1'] : x), [board.name, at(board, 1, {})], [sonar.name, at(sonar, 2, {})], ['SSD1306 OLED 128x64'].filter(n => BYID[n]).concat([[]]).length > 1 ? [sonar.name, at(sonar, 3, {})] : [sonar.name, at(sonar, 3, {})]], []);
+const pinOf = (i, d, n) => 'm' + i + '.' + d.pins.indexOf(n);
+c.wires = [['L+3', 'a3'], ['a8', 'L-8'], [pinOf(1, board, '3V3'), pinOf(2, sonar, 'VCC')], [pinOf(1, board, '18'), pinOf(2, sonar, 'Trig')], [pinOf(1, board, 'GND'), 'j30'], ['a20', 'a25'], [pinOf(3, sonar, 'VCC'), 'h12']];
+assert.deepStrictEqual(V.wireKinds(c), ['v5', 'gnd', 'v3', 'sig', 'gnd', 'sig', 'v5']);
+for (const d of PARTS) { const i = V.partInfo(d), t = [i.does, i.mistake, i.needs].join(' '); assert(i.does && i.mistake && !/undefined|NaN|null/.test(t), d.name + ': ' + t); }
+c = circ([['Red LED 5mm', ['d7', 'd8']], res('b3', 'b7', 330)], [['R-5', 'a8'], ['R+5', 'a3']]);
+assert.deepStrictEqual(V.wireKinds(c), ['gnd', 'v5'], 'rail wires with no supply on that rail');
+console.log('2.3 ok');

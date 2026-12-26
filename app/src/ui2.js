@@ -73,8 +73,32 @@ function caps(root) {
   root.querySelectorAll('h1,h2,h3,b,button,em,small,p.dim,.sub,svg text').forEach(el => el.childNodes.forEach(n => { if (n.nodeType === 3) { const t = capWords(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } }));
 }
 
-/* Clear keeps a copy in Projects. Delete does not. Both can be undone. */
+/* Nothing goes into Projects unless Save is pressed. */
 const content = c => JSON.stringify([c.parts, c.wires]);
+// is there work on the bench that would be lost?
+const dirty = () => { const c = DB.cur, s = DB.saved.find(x => x.name === c.origin); return (c.parts.length || c.wires.length) > 0 && (s ? c.name !== s.name || content(c) !== content(s) : content(c) !== (c.base ?? content(newBoard()))); };
+// tells one bench from another, so Undo knows whether it is stepping back within the same circuit
+const newId = () => Date.now() + Math.random();
+const saveState = () => dirty() ? 'Not Saved' : DB.cur.origin ? 'Saved' : 'New';
+const freeName = (name, skip = -1) => { const used = n => DB.saved.some((c, i) => i !== skip && c.name === n); if (!used(name)) return name; let k = 2; while (used(`${name} (${k})`)) k++; return `${name} (${k})`; };
+function putSaved(i, then) {
+  DB.cur.origin = DB.cur.name; DB.cur.base = content(DB.cur);
+  const copy = clone(DB.cur); i < 0 ? DB.saved.push(copy) : DB.saved[i] = copy;
+  store(); closeSheet(); render(); toast(`Saved in Projects as "${capWords(copy.name)}".`); then?.();
+}
+// the project this bench came from is updated in place; a new one asks for a name and never replaces another
+function save(then) {
+  const i = DB.cur.origin === undefined ? -1 : DB.saved.findIndex(c => c.name === DB.cur.origin);
+  if (i >= 0) { DB.cur.name = freeName(DB.cur.name, i); return putSaved(i, then); }
+  sheet(`<h3>Save circuit</h3><input id="nm" value="${esc(freeName(DB.cur.name))}" maxlength="40"><div class="bar"><button class="primary" id="ok">Save</button><button data-close>Cancel</button></div>`, { ok: () => {
+    const name = $('#nm').value.trim() || 'My circuit'; if (freeName(name) !== name) return toast('You already have a project with that name.');
+    DB.cur.name = name; putSaved(-1, then);
+  } });
+}
+function guard(go) {
+  if (!dirty()) return go();
+  sheet(`<h3>Save your changes first?</h3><p class="dim">"${esc(DB.cur.name)}" is not saved. If you don't save it, it is not kept.</p><div class="bar"><button class="primary" id="gsave">Save</button><button class="danger" id="gskip">Don't save</button><button data-close>Cancel</button></div>`, { gsave: () => { closeSheet(); save(go); }, gskip: () => { closeSheet(); go(); } });
+}
 function keepCopy() {
   const c = DB.cur; if (!c.parts.length && !c.wires.length) return null;
   let i = DB.saved.findIndex(s => s.name === c.name);
@@ -89,20 +113,22 @@ function keepIfNew() {
   if (![newBoard(), ...STARTERS.map(starterState), ...DB.saved].some(same) && c.kept !== content(c)) keepCopy();
 }
 function freshBench() {
-  keepIfNew();
+  // once, when coming from 2.2 or older: those promised to keep the last bench, so keep it
+  if (!DB.manual) { keepIfNew(); DB.manual = true; }
+  ampPart = null; ohmPair = []; meterKind = 'V';
   DB.cur = newBoard(); undo = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = [];
   arranging = null; cat = null; query = ''; page = 'bench'; closeSheet(); movePill(0); store(); render(); fit();
 }
-function newProject() { keepIfNew(); loadCircuit(newBoard()); }
+function newProject() { guard(() => loadCircuit(newBoard())); }
 /* no answer in 3 seconds keeps it */
 function confirmDelete(name, yes) {
   sheet(`<h3>Delete "${esc(name)}"?</h3><p>Are you sure you want to delete this?</p><div class="bar"><button class="danger" id="yes">Yes, delete</button><button data-close>Keep</button></div><div class="timer"><i></i></div><small>No answer in 3 seconds keeps it.</small>`, { yes: () => { closeSheet(); yes(); } });
   const mine = $('#sheet'); setTimeout(() => { if (mine.id === 'sheet') closeSheet(); }, 3000); // a closed sheet loses its id
 }
-function emptyBench() { DB.cur = blank(); powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = []; store(); render(); fit(); }
+function emptyBench() { DB.cur = blank(); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = []; store(); render(); fit(); }
 function clearBench() {
   if (!DB.cur.parts.length && !DB.cur.wires.length) return toast('The board is already empty.');
-  snap(); const name = keepCopy(); emptyBench(); toast(`Saved in Projects as "${capWords(name)}" and cleared.`);
+  guard(() => { snap(); emptyBench(); toast('Cleared. Undo brings it back.'); });
 }
 function deleteBench() {
   if (!DB.cur.parts.length && !DB.cur.wires.length) return toast('The board is already empty.');
