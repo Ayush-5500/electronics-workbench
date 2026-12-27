@@ -81,7 +81,7 @@ const D = {
   'NEO-6M GPS': ['', 'VCC RX TX GND', (t, b) => board({ x: 30, w: 190, color: '#1a4f9e', bottom: b, parts: F.can(64, 55, 92, 88, 'u-blox NEO-6M') + F.xtal(165, 65, 'RTC') + C(182, 120, 14, 'url(#a-m)') + F.led(70, 160, '#2fd45a', 'PPS') }) + P('M188 80C240 60 225 110 250 100', '#222', 3) + F.patch(245, 55, 96)],
   '1-channel relay module 5V': ['', 'GND IN1 VCC', (t, b) => board({ x: 40, w: 280, color: '#1554a8', bottom: b, parts: F.relay(150, 62) + F.screw(286, 62, 3, true) + F.txt(262, 78, 'NC', 9) + F.txt(262, 100, 'COM', 9) + F.txt(262, 122, 'NO', 9) + F.chip(80, 80, 26, 18, 'J3Y') + F.led(90, 130, '#ff453a', 'PWR') })],
   'TP4056 charger module': ['', 'IN+ IN-', (t, b) => board({ y: 45, h: 130, color: '#1b4fb0', parts: F.usb(2, 95, 40, 30) + F.chip(120, 92, 50, 34, 'TP4056') + F.led(70, 58, '#ff453a', 'CHRG') + F.led(70, 140, '#2f7bff', 'FULL') + F.smd(200, 96) + F.smd(200, 118) + C(320, 62, 8, '#e3c56a') + F.txt(292, 66, 'OUT+', 8) + C(320, 92, 8, '#e3c56a') + F.txt(292, 96, 'B+', 8) + C(320, 126, 8, '#e3c56a') + F.txt(292, 130, 'B−', 8) + C(320, 156, 8, '#e3c56a') + F.txt(292, 160, 'OUT−', 8) + C(52, 62, 8, '#e3c56a') + F.txt(52, 82, 'IN+', 8) + C(52, 158, 8, '#e3c56a') + F.txt(52, 146, 'IN−', 8) })],
-  'MT3608 boost module': ['VIN+ VOUT+', 'VIN- VOUT-', (t, b) => board({ y: 40, h: 140, color: '#1b4fb0', holes: false, parts: ends(t, b, 54, 166) + F.coil(150, 88, '220') + F.pot(230, 92) + F.chip(100, 100, 22, 16, 'B628') + F.smd(196, 138, 'SS34') + F.txt(95, 75, 'MT3608', 12) })],
+  'MT3608 boost module': ['VOUT+ VIN+', 'VOUT- VIN-', (t, b) => board({ y: 40, h: 140, color: '#1b4fb0', holes: false, parts: ends(t, b, 54, 166) + F.coil(205, 66, '220') + F.pot(105, 98) + F.chip(222, 142, 22, 16, 'B628') + F.smd(112, 62, 'SS34') + F.txt(150, 165, 'MT3608', 12) })],
   'LM2596 buck module': ['IN+ OUT+', 'IN- OUT-', (t, b) => board({ y: 30, h: 160, color: '#1b4fb0', holes: false, parts: ends(t, b, 44, 176) + F.chip(100, 82, 46, 54, 'LM2596') + F.coil(170, 90, '470') + F.cap(62, 110, 22, '100µF') + F.cap(298, 110, 22, '220µF') + F.pot(222, 64) })],
   '1.3" OLED SH1106': ['GND VCC SCL SDA', '', (t, b) => board({ x: 50, w: 260, y: 8, h: 200, color: '#10408a', top: t, parts: F.screen(78, 48, 204, 116, ['SH1106 128×64', 'I2C  0x3C']) })],
   '0.96" OLED 128×64': ['GND VCC SCL SDA', '', (t, b) => board({ x: 70, w: 220, y: 18, h: 184, color: '#10408a', top: t, parts: F.screen(92, 58, 176, 100, ['SSD1306 128×64', 'I2C  0x3C'], '#050a12', '#9fe0ff') })],
@@ -111,16 +111,31 @@ const SRC = {
   'Sound sensor KY-038': ['Joy-IT KY-038 page', 'Some sellers use another order: read the letters on your board.'],
   '1.3" OLED SH1106': ['DM-OLED13-637 datasheet', 'Some of these screens have GND and VCC the other way round. Read the letters before you connect power.'],
   'SG90 servo': ['Kjell SG90 datasheet'],
-  'L298N motor driver': ['SunFounder L298N page', 'OUT1 and OUT2 are on the left edge, OUT4 and OUT3 on the right edge. Guides do not agree on which of the right two is which. If they are swapped, that motor only turns the other way.'],
+  'L298N motor driver': ['SunFounder L298N page', 'With the black heatsink at the top, OUT1 is above OUT2 on the left and OUT4 is above OUT3 on the right. Another guide shows the right two the other way round. If they are swapped, that motor only turns the other way.'],
   'NEO-6M GPS': ['Components101, NEO-6MV2 page', 'Some boards use another order: read the letters on your board.'],
   'TP4056 charger module': ['Components101, TP4056A page'],
   '1N5819': ['onsemi 1N5819 datasheet'],
-  '2N2222': [null, 'The leg order is not the same on every 2N2222. PN2222A is E B C, but P2N2222A from onsemi is C B E. Look up the exact letters printed on yours.'],
+  'LDR light module': ['LM393 light module guides', 'A board with only three pins has no AO. Read the letters on yours.'],
+  'LM2596 buck module': ['ShillehTek LM2596 manual photo', 'IN and OUT are at opposite ends. Read the letters before you connect power: swapping them can destroy the board.'],
+  'MT3608 boost module': ['Components101, MT3608 page', 'Held like this, OUT is on the left and IN on the right. Read the letters before you connect power: swapping them can destroy the board.'],
+  'MQ-2 gas sensor': ['Wokwi MQ-2 page', 'Some boards use another order: read the letters on your board.'],
+  'IR obstacle sensor': ['FC-51 module guides', 'Some boards use another order: read the letters on your board.'],
+  'PIR motion sensor HC-SR501': [null, 'Some of these have VCC and GND the other way round. Lift the white dome and read the letters before you connect power.'],
+  'BN-220 GPS': ['Makers Electronics BN-220 page', 'Wire colours differ between batches, so go by the pin and not by the colour.'],
+  'BN-880 GPS': ['Beitian BN-880 datasheet', 'SDA and SCL belong to its compass. The GPS works without them.'],
+  'nRF24L01+': ['nRF24L01 module guides', 'VCC is 3.3 V only. 5 V destroys it.'],
+  'BC547': ['DigiKey, BC547 family article'], 'BC557': ['onsemi BC556/557/558 datasheet', 'Some makers use E B C instead. Look up the exact letters printed on yours.'],
+  '2N3904': ['SparkFun semiconductor guide'], '2N7000': ['SparkFun semiconductor guide'],
+  'IRFZ44N': ['IRFZ44N pinout guides'], 'IRLZ44N': ['IRLZ44N pinout guides'], 'TIP120': ['STMicroelectronics TIP120 datasheet'],
+  '7805 regulator': ['TI LM7800 datasheet'], 'AMS1117-3.3 regulator': ['AMS1117 datasheet', 'The metal tab is joined to OUT, not to GND.'],
+  '2N2222': ['MCC PN2222A datasheet', 'The leg order is not the same on every 2N2222. PN2222A is E B C, but P2N2222A from onsemi is C B E. Look up the exact letters printed on yours.'],
 };
 for (const [n, like] of [['BMP180 pressure', 0], ['HC-SR04P 3.3V distance', 'HC-SR04 distance'], ]) if (like) D[n] = D[like];
 for (const [n, mark] of [['NEO-7M GPS', 'u-blox NEO-7M'], ['NEO-8M GPS', 'u-blox NEO-8M']]) D[n] = [D['NEO-6M GPS'][0], D['NEO-6M GPS'][1], (t, b) => D['NEO-6M GPS'][2](t, b).replace('u-blox NEO-6M', mark)];
 D['MG90S servo'] = [D['SG90 servo'][0], D['SG90 servo'][1], () => D['SG90 servo'][2]().replace('Micro Servo 9g  SG90', 'MG90S metal gear').replace(/#1f6fd1/g, '#24508f')];
 
+// boards with a general drawing whose printed pin order is known
+const PRINTED = { 'BN-220 GPS': 'GND TX RX VCC', 'BN-880 GPS': 'SDA GND TX RX VCC SCL', 'MQ-2 gas sensor': 'VCC GND DOUT AOUT' };
 const SERVO = ['', 'GND VCC SIG'];
 const MODULE_ORDER = { 'servo': SERVO };
 const PCB = { sensors: '#1d4f9e', radio: '#17406e', gps: '#1a4f9e', displays: '#10408a', motors: '#7a1f1a', power: '#1b4fb0', switches: '#1d5a8a', boards: '#14323f' };
@@ -303,6 +318,7 @@ function layout(d) { return { ...rowsOf(d), src: SRC[d.name] }; }
 function rowsOf(d) {
   const det = D[d.name];
   if (det) return { top: w(det[0]), bottom: w(det[1]), checked: det[3] !== false, aka: AKA[d.name] };
+  if (PRINTED[d.name]) return { top: [], bottom: w(PRINTED[d.name]), checked: false };
   if (d.shape === 'dip') { const n = d.pins.length / 2; return { top: d.pins.slice(n).reverse(), bottom: d.pins.slice(0, n), checked: true, chip: true }; }
   if (d.shape === 'two' || d.shape === 'row') return { top: [], bottom: [...d.pins], checked: d.shape === 'two' };
   if (/ servo$/i.test(d.name) && d.kind === 'module') return { top: [], bottom: w('GND VCC SIG'), checked: false };

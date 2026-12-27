@@ -173,6 +173,7 @@ function check() {
   const steps = c.parts.some(p => p.state.prog) ? 1500 : 300, t0 = Date.now();
   for (let i = 0; i < steps && (i < 300 || Date.now() - t0 < 400); i++) { const b = test.step(); if (b.length) { out.push({ burn: true, id: b[0].part.id, text: `${b[0].part.def.name}: ${b[0].why}` }); break; } }
   if (test.shaky) out.push({ text: 'This circuit does not settle in the simulation, so its readings may be wrong.' });
+  unchecked(DB.cur).forEach(p => out.push({ text: `${p.part}: its pin order was corrected, check its wires. ${recheckText(p)}` }));
   test.parts.forEach((p, k) => {
     const d = p.def, pins = p.pins;
     if ((d.shape === 'two' || d.shape === 'row') && new Set(pins.map(netName)).size < pins.length) out.push({ text: `${d.name}: two of its legs are in the same row, so they are joined together.` });
@@ -397,7 +398,7 @@ function selCard() {
 }
 function place(term, x, y) {
   const d = BYID[mode.place], moving = mode.id !== undefined && partById(mode.id); let pins = null;
-  if (d.shape === 'mod') { snap(); const p = { id: DB.cur.seq++, part: d.name, x: 0, y: 0, state: {} }, [dx, dy] = pinMiddle(p); p.x = Math.round(specOf(d) ? x - dx : x - 60); p.y = Math.round(specOf(d) ? y - dy : y - 14); DB.cur.parts.push(p); plugIn(p, x, y); }
+  if (d.shape === 'mod') { snap(); const p = { id: DB.cur.seq++, part: d.name, x: 0, y: 0, state: {} }, [dx, dy] = pinMiddle(p); p.x = Math.round(specOf(d) ? x - dx : x - 60); p.y = Math.round(specOf(d) ? y - dy : y - 14); if (WAS[p.part]) p.pinsOk = true; DB.cur.parts.push(p); plugIn(p, x, y); }
   else {
     if (!term || term[0] === 'm') return toast('Tap a hole on the board.');
     const m = /^(\D+)(\d+)$/.exec(term), col = m[1], r = +m[2];

@@ -1,6 +1,6 @@
 // node tests/phone.js <picture folder>   The real APK on the virtual phone "wbtest" (port 5590), never on a real phone.
 const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), assert = require('assert');
-const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.7.apk'), OLDV = process.env.OLDV || '2.6', OLD = path.join(__dirname, `../../Workbench_v${OLDV}.apk`), out = process.argv[2];
+const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.8.apk'), OLDV = process.env.OLDV || '2.7', OLD = path.join(__dirname, `../../Workbench_v${OLDV}.apk`), out = process.argv[2];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const adb = (...a) => execFileSync(ADB, ['-s', 'emulator-' + (process.env.PORT || 5590), ...a], { maxBuffer: 1e8 }), sh = c => { try { return adb('shell', c).toString().trim(); } catch (e) { return String(e.stdout || '').trim(); } };
 const shot = n => fs.writeFileSync(path.join(out, n + '.png'), adb('exec-out', 'screencap', '-p'));
@@ -9,8 +9,8 @@ const send = (method, params) => new Promise((ok, no) => { waiting[++seq] = m =>
 const js = async e => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception.description); return r.result.value; };
 async function connect() {
   for (let i = 0; i < 40; i++) try {
-    adb('forward', 'tcp:' + (9335 + (process.env.PORT || 5590) - 5590), 'localabstract:webview_devtools_remote_' + sh('pidof ' + PKG).split(' ')[0]);
-    const t = (await (await fetch(`http://127.0.0.1:${9335 + (process.env.PORT || 5590) - 5590}/json`)).json()).find(x => x.type === 'page');
+    adb('forward', 'tcp:' + (9335 + +(process.env.PORT || 5590) - 5590), 'localabstract:webview_devtools_remote_' + sh('pidof ' + PKG).split(' ')[0]);
+    const t = (await (await fetch(`http://127.0.0.1:${9335 + +(process.env.PORT || 5590) - 5590}/json`)).json()).find(x => x.type === 'page');
     ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((a, b) => { ws.onopen = a; ws.onerror = b; });
     ws.onclose = () => Object.values(waiting).forEach(w => w({ error: { message: 'the page connection closed' } }));
     ws.onmessage = m => { m = JSON.parse(m.data); waiting[m.id]?.(m); };
@@ -32,7 +32,7 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
   assert(adb('emu', 'avd', 'name').toString().startsWith('wbtest'), 'port 5590 is not my virtual phone');
   fs.mkdirSync(out, { recursive: true }); sh('settings put global hide_error_dialogs 1');   // a busy computer makes the virtual phone's own screens complain
   if (!process.env.ONLY || /installs over/.test(process.env.ONLY)) { sh('pm uninstall ' + PKG); adb('install', OLD); } sh('rm -rf /sdcard/Download/workbench* /sdcard/Download/Workbench'); adb('logcat', '-c'); let old; if (process.env.ONLY && !/installs over/.test(process.env.ONLY)) { sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); }
-  await ok('version 2.7 installs over the old version and keeps the work', async () => {
+  await ok('version 2.8 installs over the old version and keeps the work', async () => {
     sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); await wait(800);
     old = await js(`DB.cur = starterState(STARTERS[0]); DB.cur.wires.push(['a20', 'a25']); DB.saved = [{ ...starterState(STARTERS[2]), name: 'My rover' }, { ...newBoard(), name: 'Old sensors', seq: 3, parts: [...newBoard().parts,
       { id: 1, part: 'Sound sensor KY-038', x: 420, y: 700, seat: { c: 'b', r: 38 }, state: {} }, { id: 2, part: 'DS18B20 temperature', x: 420, y: 300, seat: { c: 'c', r: 10 }, state: {} }], wires: [...newBoard().wires, ['a10', 'L+10'], ['a12', 'L-12'], ['m1.2', 'a20']] }];
@@ -40,7 +40,7 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
     ws.close(); sh('am force-stop ' + PKG); adb('install', '-r', APK); sh(`am start -W -n ${PKG}/.MainActivity`); await connect();
     const [cur, saved, owned] = JSON.parse(old), now = await js('DB'); assert.deepStrictEqual([now.cur.parts.length, now.owned], [1, owned]); assert.deepStrictEqual(now.saved.map(c => c.name), OLDV === '2.1' ? [...saved.map(c => c.name), cur.name] : saved.map(c => c.name)); assert(now.saved.every(c => c.folder === undefined)); if (OLDV === '2.1') assert.deepStrictEqual(now.saved.at(-1).wires, cur.wires); 
     // KY-038 grew from 3 pins to 4, so at row 38 it no longer fits: it must lie beside the board, with its wire, and nothing may break
-    assert.deepStrictEqual(now.saved.find(c => c.name === 'Old sensors'), saved[1]); await js("loadCircuit({ ...DB.saved.find(c => c.name === 'Old sensors') }); 0"); await wait(700); shot('00-old-sensors');
+    assert.deepStrictEqual(now.saved.find(c => c.name === 'Old sensors'), saved[1]); await js("loadCircuit({ ...DB.saved.find(c => c.name === 'Old sensors'), origin: 'Old sensors' }); 0"); await wait(700); shot('00-old-sensors'); assert(await js("$('#sheet')?.textContent.toLowerCase().includes('was vcc, now gnd')"), 'no wire check'); await tapOn('#rshow'); assert.deepStrictEqual(await js('highlight'), ['c10', 'c11', 'c12']); shot('00-show-me'); assert((await js('check()')).some(x => /pin order was corrected/.test(x.text))); await js('highlight=[]; recheckSheet(); 0'); await settle(); await tapOn('#rok'); await settle(); assert(await js("!unchecked(DB.cur).length && !unchecked(DB.saved.find(c => c.name === 'Old sensors')).length && !dirty()"), 'not marked'); await js("loadCircuit({ ...DB.saved.find(c => c.name === 'Old sensors'), origin: 'Old sensors' }); 0"); await settle(); assert(!await js("!!$('#sheet')"), 'asked again');
     assert.deepStrictEqual(await js("[!!holesOf(partById(1)), holesOf(partById(2)), $('#stage').innerHTML.includes('NaN')]"), [false, ['c12', 'c10', 'c11'], false]); await js('start(); 0'); await wait(1500); assert.strictEqual(await js('burnt'), 2, 'the DS18B20 legs moved, so its old wires are backwards and the app must stop it'); await js('powered=false; sim=null; render(); 0');
     await js(`DB = { ...DB, cur: newBoard(), saved: [], owned: {} }; store(); render(); fit(); 0`); ws.close(); sh('am force-stop ' + PKG);
   });
@@ -251,9 +251,15 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
     await js('save(); 0'); await tapOn('#ok'); assert.strictEqual(await js('DB.saved[0].colours["L+3|a3"]'), '#ff5fa2'); assert(await js('validDB(DB) && !dirty()'));
     await js('sel={wire:2}; render(); 0'); await tapOn('[data-paint]'); await tapOn('#paintauto'); assert.strictEqual(await js('DB.cur.colours === undefined && dirty()'), true);
   });
-  await ok('2.5 only parts I own', async () => {
-    await js(`DB.owned={'HC-SR04 distance':1}; DB.ownonly=false; page='bench'; render(); go('parts'); movePill(1); 0`); await tapOn('[data-set="ownonly"]'); assert.strictEqual(await js("document.querySelectorAll('#list [data-cat]').length"), 1); shot('54-owned');
-    await tapOn('#list [data-cat]'); assert.strictEqual(await js("document.querySelectorAll('#list [data-part]').length"), 1); await js("cat=null; render(); 0"); await tapOn('[data-set="ownonly"]'); assert(await js("document.querySelectorAll('#list [data-cat]').length") > 10);
+  await ok('2.8 Parts page: no owned switch, breadboards last', async () => {
+    await js(`DB.owned={'HC-SR04 distance':1}; DB.ownonly=true; tab='all'; cat=null; query=''; page='bench'; render(); go('parts'); movePill(1); 0`); await settle(); shot('54-parts-top');
+    assert.deepStrictEqual(await js("[document.querySelectorAll('[data-set=ownonly]').length, document.querySelectorAll('#list [data-cat]').length, $('#list').lastElementChild.id]"), [0, 13, 'boardrow']);
+    await js("$('#page').scrollTop=9999; 0"); await wait(300); shot('54-parts-bottom'); await tapOn('[data-board="1"]'); assert.strictEqual(await js('DB.cur.boards'), 2); await tapOn('[data-board="-1"]'); assert.strictEqual(await js('DB.cur.boards'), undefined);
+    await js("$('#page').scrollTop=0; 0"); await tapOn('#q'); await send('Input.insertText', { text: 'servo' }); await wait(300); assert(!await js("!!$('#boardrow')"), 'breadboards shown in a search'); await js('delete DB.ownonly; query=""; render(); 0');
+  });
+  await ok('2.8 fast tab switching ends on the right page', async () => {
+    for (const end of ['tools', 'bench', 'parts']) { await js(`(async()=>{for (const p of ['parts','projects','bench','tools','bench','projects','${end}']) { movePill(TABS[p]); go(p); await new Promise(r=>setTimeout(r,90)); }})()`); await settle(); assert.deepStrictEqual(await js("[page, document.querySelectorAll('.ghost').length, document.querySelectorAll('#page').length, getComputedStyle($('#page')).transform]"), [end, 0, 1, 'none']); }
+    await js("go('bench'); movePill(0); 0"); await settle(); await tapOn('[data-add]'); assert.strictEqual(await js('page'), 'parts');
   });
   await ok('2.5 search projects, rename a folder', async () => {
     await js(`DB.folders=[{id:'fa',name:'Rover',made:1}]; DB.saved=[{...starterState(STARTERS[0]),name:'Alpha',folder:'fa'},{...starterState(STARTERS[1]),name:'Beta'}]; page='bench'; render(); go('projects'); movePill(2); 0`); await settle();
@@ -279,7 +285,7 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
   });
   await ok('2.6 breadboards: add by touch, wire across, plug in, only an empty one goes', async () => {
     await js("closeSheet(); DB.cur = newBoard(); undo = []; page='bench'; mode=sel=guide=null; changed(); render(); go('parts'); movePill(1); 0"); await settle();
-    await tapOn('[data-board="1"]'); await tapOn('[data-board="1"]'); assert.strictEqual(await js('DB.cur.boards'), 3); shot('60-boards-row');
+    await js("$('#page').scrollTop=9999; 0"); await tapOn('[data-board="1"]'); await tapOn('[data-board="1"]'); assert.strictEqual(await js('DB.cur.boards'), 3); shot('60-boards-row');
     await tapOn('#nav b:nth-of-type(1)'); await settle(); await tapOn('[data-fit]'); await tapOn('[data-mode="wire"]'); for (const h of ['L+38', 'L+42', 'L-38', 'L-42']) await tapHole(h); await tapOn('[data-cancel]');
     assert.deepStrictEqual(await js('DB.cur.wires.slice(-2)'), [['L+38', 'L+42'], ['L-38', 'L-42']]);
     await js("DB.cur.parts.push({id:DB.cur.seq++,part:'HC-SR04 distance',x:0,y:0,state:{}}); const q=DB.cur.parts.at(-1), [bx,by]=boardXY(2); plugIn(q, bx+100, by+210); changed(); render(); 0");

@@ -15,18 +15,21 @@ function direction(from, to) {
   if (a[0] !== b[0]) return TABS[b[0]] > TABS[a[0]] ? 1 : -1;
   return depth(to) > depth(from) ? 1 : -1;
 }
-function ghostOf(el) {                       // a still copy of the old screen that slides away
-  const g = el.cloneNode(true); g.removeAttribute('id');
-  g.classList.add('ghost'); if (el.classList.contains('bench')) g.classList.add('benchghost');
-  document.querySelectorAll('.ghost').forEach(n => n.remove()); el.after(g); g.scrollTop = el.scrollTop; return g;
+// the old screen itself becomes the ghost that slides away, and an empty page takes its place: copying it made every switch slow
+function freshPage(old) {
+  const el = document.createElement('main'); document.querySelectorAll('.ghost').forEach(n => n.remove());
+  if (old.classList.contains('bench')) old.classList.add('benchghost');
+  old.removeAttribute('id'); old.classList.add('ghost'); el.id = 'page'; old.before(el); return el;
 }
 function slide(el, ghost, dir) {
   if (DB.nomotion) return ghost.remove();
+  // switched again before the last slide ended: leave from where it is now, without a jump
+  const now = getComputedStyle(ghost), from = { transform: now.transform, opacity: now.opacity }; ghost.getAnimations().forEach(a => a.cancel());
   const o = { duration: 460, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'both' };
   // hold on the first frame until the new screen is painted, so none of the movement is lost to building it
-  const run = (n, k) => { const a = n.animate(k, o); a.pause(); requestAnimationFrame(() => requestAnimationFrame(() => a.play())); return a; };
+  const run = (n, k) => { const a = n.animate(k, o); a.pause(); requestAnimationFrame(() => requestAnimationFrame(() => a.playState === 'paused' && a.play())); return a; };
   run(el, [{ transform: `translateX(${dir * 100}%)`, opacity: .4 }, { transform: 'none', opacity: 1 }]).onfinish = e => e.target.cancel();
-  run(ghost, [{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 32}%) scale(.94)`, opacity: 0 }]).onfinish = () => ghost.remove();
+  run(ghost, [from, { transform: `translateX(${-dir * 32}%) scale(.94)`, opacity: 0 }]).onfinish = () => ghost.remove();
 }
 
 /* drag the handle to reorder; rows carry data-key */
@@ -108,7 +111,7 @@ function caps(root) {
 }
 
 /* Nothing goes into Projects unless Save is pressed. */
-const content = c => JSON.stringify([c.parts, c.wires, ...(Object.keys(c.colours || {}).length ? [c.colours] : []), ...(c.boards > 1 ? [c.boards] : [])]);
+const content = c => JSON.stringify([c.parts, c.wires, ...(Object.keys(c.colours || {}).length ? [c.colours] : []), ...(c.boards > 1 ? [c.boards] : [])], (k, v) => k === 'pinsOk' ? undefined : v);
 // is there work on the bench that would be lost?
 const dirty = () => { const c = DB.cur, s = DB.saved.find(x => x.name === c.origin); return (c.parts.length || c.wires.length) > 0 && (s ? c.name !== s.name || content(c) !== content(s) : content(c) !== (c.base ?? content(newBoard()))); };
 // tells one bench from another, so Undo knows whether it is stepping back within the same circuit
@@ -163,7 +166,7 @@ function freshBench() {
   const how = startsWith()[0], last = how === 'last' && (DB.saved.find(c => c.name === DB.cur.origin) || newest(DB.saved)[0]);
   if (last) { DB.cur = clone(last); DB.cur.origin = last.name; DB.cur.base = content(DB.cur); } else if (how !== 'left') DB.cur = newBoard();
   DB.cur.uid = newId(); wireCache = null; undo = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = lesson = null; pending = highlight = [];
-  arranging = null; folderOpen = null; cat = null; query = ''; page = how === 'projects' ? 'projects' : 'bench'; closeSheet(); movePill(TABS[page]); store(); render(); fit();
+  arranging = null; folderOpen = null; cat = null; query = ''; page = how === 'projects' ? 'projects' : 'bench'; closeSheet(); movePill(TABS[page]); store(); render(); fit(); recheckSheet();
 }
 function newProject() { guard(() => loadCircuit(newBoard())); }
 /* no answer in 3 seconds keeps it */

@@ -27,7 +27,6 @@ const haveCount = key => { const [name, v] = ownKey(key); if (v === null) return
 const needLabel = key => { const [name, v] = ownKey(key); return v === null ? name : `${si(v, UNIT[BYID[name].edit])} ${name}`; };
 function search(q) { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return [...PARTS, ...DB.custom.map(c => ({ ...c, custom: true }))].filter(d => w.every(x => d.name.toLowerCase().includes(x))); }
 const partRow = d => `<div class="row" data-part="${esc(d.name)}"><span>${ICON[d.cat]}</span><span><b>${esc(d.name)}</b><small>${esc(d.custom ? 'Your own part' : ratings(d).slice(0, 2).join(' · ') || d.pins.length + ' pins')}</small></span><em>${ownedCount(d.name) ? 'own ' + ownedCount(d.name) : '›'}</em></div>`;
-const canShow = d => !DB.ownonly || ownedCount(d.name) > 0;
 function listHTML() {
   if (tab === 'want') return wantHTML();
   if (tab === 'own') {
@@ -35,19 +34,18 @@ function listHTML() {
     if (!keys.length) return `<div class="card"><h3>${query ? 'Nothing matches' : 'No parts yet'}</h3><p class="dim">Press + and add what you have. The app puts each one into its group.</p></div>`;
     return catList().map(([id, label]) => { const mine = keys.filter(k => catOf(ownKey(k)[0]) === id); return mine.length ? `<p class="sub" style="margin:10px 6px 6px">${label}</p>` + mine.map(k => { const [n, v] = ownKey(k); const e = BYID[n]?.edit; return `<div class="row"><span>${ICON[id]}</span><span data-part="${esc(n)}"><b>${esc(n)}</b>${v ? `<small>${si(v, UNIT[e] || '')}</small>` : ''}</span><em><button data-own="${esc(k)}" data-by="-1">−</button> ${DB.owned[k]} <button data-own="${esc(k)}" data-by="1">+</button></em></div>`; }).join('') : ''; }).join('') + '<div style="height:70px"></div>';
   }
-  if (query) { const f = search(query).filter(canShow); return f.slice(0, 60).map(partRow).join('') + (f.length > 60 ? `<p class="sub">${f.length - 60} more. Type more letters.</p>` : f.length ? '' : `<p class="sub">${DB.ownonly ? 'You own no part with that name.' : 'No part has that name.'}</p>`); }
-  if (cat) { const all = partsIn(cat).filter(canShow); return `<div class="bar"><button data-cat="">‹ Groups</button><b class="grow">${catName(cat)}</b><button data-arrange="${cat}">⇅</button></div>` + all.slice(0, listLimit).map(partRow).join(''); }
-  const shown = catList().filter(c => !DB.ownonly || PARTS.some(d => d.cat === c[0] && canShow(d)));
-  if (!shown.length) return '<div class="card"><h3>No parts yet</h3><p class="dim">Add what you have in "Parts I own", or turn off "Only parts I own".</p></div>';
-  return shown.map(([id, label]) => { const own = Object.keys(DB.owned).filter(k => catOf(ownKey(k)[0]) === id).length; return `<div class="row group" data-cat="${id}"><span class="badge" style="--c:${HUE[id]}">${ICON[id]}</span><span><b>${label}</b><small>${PARTS.filter(d => d.cat === id).length} parts${own ? ' · you own ' + own : ''}</small></span><em>›</em></div>`; }).join('');
+  if (query) { const f = search(query); return f.slice(0, 60).map(partRow).join('') + (f.length > 60 ? `<p class="sub">${f.length - 60} more. Type more letters.</p>` : f.length ? '' : `<p class="sub">No part has that name.</p>`); }
+  if (cat) { const all = partsIn(cat); return `<div class="bar"><button data-cat="">‹ Groups</button><b class="grow">${catName(cat)}</b><button data-arrange="${cat}">⇅</button></div>` + all.slice(0, listLimit).map(partRow).join(''); }
+  return catList().map(([id, label]) => { const own = Object.keys(DB.owned).filter(k => catOf(ownKey(k)[0]) === id).length; return `<div class="row group" data-cat="${id}"><span class="badge" style="--c:${HUE[id]}">${ICON[id]}</span><span><b>${label}</b><small>${PARTS.filter(d => d.cat === id).length} parts${own ? ' · you own ' + own : ''}</small></span><em>›</em></div>`; }).join('')
+    + `<div class="row" id="boardrow"><span>${svgIcon('project')}</span><span class="grow"><b>Breadboards on the bench</b><small>Up to ${MAX_BOARDS}, joined with wires</small></span><em><button data-board="-1" aria-label="One breadboard less">−</button> ${boards()} <button data-board="1" aria-label="One more breadboard">+</button></em></div>`;
 }
-const partsHTML = () => `<div><h1>Parts</h1><div class="sub">${PARTS.length} parts · sorted into groups for you</div></div><div class="seg card"><button data-tab="all" class="${tab === 'all' ? 'on' : ''}">All parts</button><button data-tab="own" class="${tab === 'own' ? 'on' : ''}">Parts I own</button><button data-tab="want" class="${tab === 'want' ? 'on' : ''}">Parts I want</button></div><input id="q" placeholder="Search: servo, 74HC00, BMP280 …" value="${esc(query)}" style="margin-bottom:10px">${tab === 'all' ? `<div class="row" data-set="ownonly"><span>${svgIcon('project')}</span><span class="grow"><b>Only parts I own</b></span><em>${DB.ownonly ? 'On' : 'Off'}</em></div><div class="row"><span>${svgIcon('project')}</span><span class="grow"><b>Breadboards on the bench</b><small>Up to ${MAX_BOARDS}, joined with wires</small></span><em><button data-board="-1" aria-label="One breadboard less">−</button> ${boards()} <button data-board="1" aria-label="One more breadboard">+</button></em></div>` : ''}<div id="list">${listHTML()}</div>${tab !== 'all' ? '<button class="primary" data-newown style="position:fixed;right:20px;bottom:98px;width:58px;height:58px;border-radius:29px;font-size:30px">+</button>' : ''}`;
+const partsHTML = () => `<div><h1>Parts</h1><div class="sub">${PARTS.length} parts · sorted into groups for you</div></div><div class="seg card"><button data-tab="all" class="${tab === 'all' ? 'on' : ''}">All parts</button><button data-tab="own" class="${tab === 'own' ? 'on' : ''}">Parts I own</button><button data-tab="want" class="${tab === 'want' ? 'on' : ''}">Parts I want</button></div><input id="q" placeholder="Search: servo, 74HC00, BMP280 …" value="${esc(query)}" style="margin-bottom:10px"><div id="list">${listHTML()}</div>${tab !== 'all' ? '<button class="primary" data-newown style="position:fixed;right:20px;bottom:98px;width:58px;height:58px;border-radius:29px;font-size:30px">+</button>' : ''}`;
 function partSheet(name) {
   const d = BYID[name];
   if (!d) return sheet(`<h3>${esc(name)}</h3><p class="dim">Your own part. It is kept in your list but cannot be simulated.</p><div class="bar"><button class="primary" data-owns="${esc(name)}">Add one more</button><button data-close>Close</button></div>`);
   const l = ART.layout(d), row = (list, label, no) => list.length ? `<small>${label}</small><div class="pins${list.length > 10 ? ' tall' : ''}" style="--n:${list.length}">${list.map((p, i) => `<span>${l.chip ? `<i>${no(i)}</i>` : ''}${esc(p)}</span>`).join('')}</div>` : '';
   const n = d.pins.length;
-  sheet(`<h3>${esc(d.name)}</h3><p class="dim">${catName(d.cat)} · ${d.full ? 'full circuit maths' : 'simplified behaviour'}</p><div class="photo">${ART.draw(d)}</div><small>${l.checked ? 'Drawing of the common version of this part.' : 'General drawing: shape, size or pin order of your part may differ.'}${l.src?.[0] ? ` Pin order checked: ${esc(l.src[0])}.` : ''}</small>${l.src?.[1] ? `<p class="warn" style="margin-top:6px">${esc(l.src[1])}</p>` : ''}${d.note ? `<p style="margin-top:6px">${esc(d.note)}</p>` : ''}
+  sheet(`<h3>${esc(d.name)}</h3><p class="dim">${catName(d.cat)} · ${d.full ? 'full circuit maths' : 'simplified behaviour'}</p><div class="photo">${ART.draw(d)}</div><small>${l.checked ? 'Drawing of the common version of this part.' : l.src?.[0] ? 'General drawing: shape or size of your part may differ.' : 'General drawing: shape, size or pin order of your part may differ.'}${l.src?.[0] ? ` Pin order checked: ${esc(l.src[0])}.` : ''}</small>${l.src?.[1] ? `<p class="warn" style="margin-top:6px">${esc(l.src[1])}</p>` : ''}${d.note ? `<p style="margin-top:6px">${esc(d.note)}</p>` : ''}
     ${aboutCard(d)}<div class="card pincard"><h3>Pins</h3>${row(l.top, 'Top row, left to right', i => n - i)}${row(l.bottom, l.top.length ? 'Bottom row, left to right' : 'Left to right', i => i + 1)}${l.aka ? `<small>On the bench: ${Object.entries(l.aka).map(([a, b]) => esc(a + ' is ' + b)).join(', ')}.</small><br>` : ''}${d.check || d.shape !== 'two' ? '<small class="warn">Check these against your real part before wiring it.</small>' : ''}</div>
     <div class="bar acts"><button class="primary" data-place="${esc(d.name)}">Put on bench</button><button data-owns="${esc(d.name)}">I own this</button><button data-wants="${esc(d.name)}">I want this</button><button data-close>Close</button></div>`);
 }
@@ -71,7 +69,7 @@ const needs = circ => { const m = {}; circ.parts.forEach(p => m[needKey(p)] = (m
 const missing = circ => Object.entries(needs(circ)).filter(([n, c]) => BYID[ownKey(n)[0]].kind !== 'battery' && haveCount(n) < c).map(([n, c]) => [n, c - haveCount(n)]);
 function projectRow(c, attr, extra = '', date = null) {
   const m = missing(c), need = m.length ? 'Need: ' + esc(m.map(x => needLabel(x[0]) + (x[1] > 1 ? ' × ' + x[1] : '')).join(', ')) : 'You own every part';
-  return `<div class="row" ${attr}><span>${svgIcon('project')}</span><span class="grow"><b>${esc(c.name)}</b>${date === null ? '' : `<small class="date">${date}</small>`}<small${date === null ? '' : ' class="need"'}>${need}</small></span>${date === null ? `<em class="${m.length ? 'warn' : 'good'}">${m.length ? m.length + ' missing' : 'Ready'}</em>` : ''}${extra}</div>`;
+  return `<div class="row" ${attr}><span>${svgIcon('project')}</span><span class="grow"><b>${esc(c.name)}</b>${unchecked(c).length ? '<small class="warn">Check its wires: a pin order was corrected</small>' : ''}${date === null ? '' : `<small class="date">${date}</small>`}<small${date === null ? '' : ' class="need"'}>${need}</small></span>${date === null ? `<em class="${m.length ? 'warn' : 'good'}">${m.length ? m.length + ' missing' : 'Ready'}</em>` : ''}${extra}</div>`;
 }
 // a saved project: its date, the folder it is in (when that is not obvious), move and delete
 function savedRow(c, showFolder) {
@@ -166,9 +164,8 @@ function restored(text) {
 /* ---------- shell ---------- */
 function render() {
   wireCache = null;
-  const el = $('#page'), key = keyOf(), moved = key !== viewKey;
-  let ghost = null, y = el.scrollTop;
-  if (moved) { scrollAt[viewKey] = y; ghost = ghostOf(el); listLimit = 25; }
+  let el = $('#page'), ghost = null; const key = keyOf(), moved = key !== viewKey, y = el.scrollTop;
+  if (moved) { scrollAt[viewKey] = y; ghost = el; el = freshPage(ghost); listLimit = 25; }
   el.className = page === 'bench' ? 'bench' : '';
   el.innerHTML = page === 'bench' ? benchHTML() : page === 'parts' ? partsHTML() : page === 'projects' ? projectsHTML() : toolsHTML();
   // coming back to a list restores its place
@@ -199,7 +196,7 @@ function closeSheet() {
 let toastTimer;
 function toast(t) { $('#toast')?.remove(); document.body.insertAdjacentHTML('beforeend', `<div id="toast" class="blur">${esc(t)}</div>`); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast')?.remove(), 2600); }
 function go(p) { arranging = null; if (p === page) { if (p === 'parts') { cat = null; query = ''; render(); } if (p === 'projects' && folderOpen !== null) { folderOpen = null; render(); } return; } folderOpen = null; projQuery = ''; page = p; sel = mode = guide = null; pending = highlight = []; closeSheet(); render(); }
-function loadCircuit(c) { snap(); DB.cur = clone(c); DB.cur.base = content(DB.cur); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; sel = mode = guide = lesson = null; pending = highlight = []; page = 'bench'; movePill(0); store(); render(); fit(); }
+function loadCircuit(c) { snap(); DB.cur = clone(c); DB.cur.base = content(DB.cur); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; sel = mode = guide = lesson = null; pending = highlight = []; page = 'bench'; movePill(0); store(); render(); fit(); recheckSheet(); }
 function useGuide(step) { const all = buildSteps(); if (!all.length) return toast('Put something on the bench first.'); guide = Math.min(all.length - 1, Math.max(0, step)); highlight = all[guide].pins; powered = false; sim = null; sel = mode = null; page = 'bench'; movePill(0); render(); }
 
 document.addEventListener('click', e => {

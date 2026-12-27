@@ -40,7 +40,8 @@ const packed = n => 'DB.cur=newBoard();for(let i=0;i<' + n + ';i++){const r=2+i%
     const r = sh('monkey -p ' + PKG + ' --pct-syskeys 0 --pct-appswitch 0 --pct-anyevent 0 --throttle 30 -s 7 -v 5000'); assert(/Events injected: 5000/.test(r), r.split('\\n').slice(-6).join(' ')); sh('am force-stop ' + PKG); await launch(); assert(await js('validDB(DB)'), 'data damaged'); shot('s3-after-monkey');
   });
   await ok('powered for a long time without growing', async () => {
-    const minutes = +(process.env.MINUTES || 10); await js('DB.cur=starterState(STARTERS[4]);page="bench";mode=sel=guide=null;closeSheet();render();movePill(0);fit();start();probe="a8";mode="meter";render();0'); await wait(20000);
+    const minutes = +(process.env.MINUTES || 10); sh('cmd statusbar collapse'); await js('DB.cur=starterState(STARTERS[4]);page="bench";mode=sel=guide=null;closeSheet();render();movePill(0);fit();start();probe="a8";mode="meter";render();0'); await wait(20000);
+    assert(await js('sim.t > 5'), 'the circuit is not running');
     const first = mem(); await wait(minutes * 60000); const last = mem(); assert(await js('powered && sim && [...sim.v].every(Number.isFinite)'), 'stopped'); assert(last - first < LIMIT.growMB, 'grew ' + (last - first) + ' MB'); shot('s4-soak');
     return minutes + ' minutes: ' + first.toFixed(0) + ' MB to ' + last.toFixed(0) + ' MB, simulated ' + (await js('sim.t')).toFixed(0) + ' s';
   });

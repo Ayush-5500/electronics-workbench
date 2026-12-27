@@ -13,7 +13,7 @@ pins('MicroSD card module', 'VCC GND CS SCK MOSI MISO'); pins('SD card shield', 
 pins('MAX485 module', 'VCC GND DI RO DE RE A B'); pins('DS1302 clock', 'VCC GND CLK DAT RST'); pins('W25Q32 flash board', 'VCC GND CS CLK DI DO');
 pins('AD9833 signal generator', 'VCC GND SCLK SDATA FSYNC'); pins('AD9850 DDS module', 'VCC GND W_CLK FQ_UD DATA RESET');
 pins('CD74HC4067 analog mux', 'VCC GND S0 S1 S2 S3 SIG EN'); pins('USBasp programmer', 'VCC GND MOSI MISO SCK RST');
-pins('PC817 opto board', 'VCC GND IN OUT'); pins('4-channel optocoupler', 'VCC GND IN1 OUT1 IN2 OUT2 IN3 OUT3 IN4 OUT4');
+pins('PC817 opto board', 'VCC GND IN OUT'); pins('BN-880 GPS', 'VCC GND TX RX SDA SCL'); pins('4-channel optocoupler', 'VCC GND IN1 OUT1 IN2 OUT2 IN3 OUT3 IN4 OUT4');
 pins('4-channel level shifter', 'VCC GND LV1 HV1 LV2 HV2 LV3 HV3 LV4 HV4'); pins('Zero-cross detector', 'VCC GND OUT AC');
 for (const n of ['LDR light module', 'Sound sensor KY-038']) {
   pins(n, 'VCC GND AO DO'); BYID[n].p.out = { AO: 'a', DO: 'over' };

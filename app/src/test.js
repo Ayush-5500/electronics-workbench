@@ -167,6 +167,9 @@ const ORDER = {
   'HC-SR04 distance': 'VCC Trig Echo GND', 'MPU-6050 motion': 'VCC GND SCL SDA XDA XCL AD0 INT', 'BMP280 pressure': 'VCC GND SCL SDA CSB SDO', 'DHT22 temperature and humidity': 'VCC DATA NC GND',
   'DS18B20 temperature': 'GND DATA VCC', 'TMP36 temperature module': 'VCC OUT GND', 'LM35 temperature module': 'VCC OUT GND', 'Sound sensor KY-038': 'AO G + DO', 'NEO-6M GPS': 'VCC RX TX GND', '1.3" OLED SH1106': 'GND VCC SCL SDA', 'SG90 servo': 'GND VCC SIG',
   'ESP32 DevKit 38-pin': 'GND 23 22 TX RX 21 GND 19 18 5 17 16 4 0 2 15 D1 D0 CLK 3V3 EN VP VN 34 35 32 33 25 26 27 14 12 GND 13 D2 D3 CMD 5V', 'L298N motor driver': 'OUT1 OUT2 OUT3 OUT4 12V GND 5V ENA IN1 IN2 IN3 IN4 ENB', '2N2222': 'E B C',
+  // 2.8
+  'LDR light module': 'VCC GND DO AO', 'MT3608 boost module': 'VOUT+ VIN+ VOUT- VIN-', 'LM2596 buck module': 'IN+ OUT+ IN- OUT-', 'MQ-2 gas sensor': 'VCC GND DOUT AOUT', 'IR obstacle sensor': 'VCC GND OUT', 'BN-220 GPS': 'GND TX RX VCC', 'BN-880 GPS': 'SDA GND TX RX VCC SCL',
+  'BC547': 'C B E', 'BC557': 'C B E', '2N3904': 'E B C', '2N7000': 'S G D', 'IRFZ44N': 'G D S', 'IRLZ44N': 'G D S', 'TIP120': 'B C E', '7805 regulator': 'IN GND OUT', 'AMS1117-3.3 regulator': 'GND OUT IN',
 };
 for (const n in ORDER) { const l = ART.layout(BYID[n]); assert.strictEqual([...l.top, ...l.bottom].join(' '), ORDER[n], n); assert(l.src, n + ' has no source'); }
 const holesFor = n => { const d = BYID[n], h = S.seatHoles(S.seatSpec(d, ART.layout(d)), { c: 'a', r: 1 }); return Object.fromEntries(d.pins.map((x, k) => [x, h[k]])); };
@@ -225,3 +228,16 @@ LESSONS.forEach((l, i) => {
   const w = c.wires.pop(); if (i === 0) assert.strictEqual(look(), 4, 'taking the last wire out brings its step back'); c.wires.push(w);
 });
 console.log('2.7 ok');
+
+/* ---- 2.8: old projects whose parts had their pin order corrected ---- */
+{
+  const src = fs.readFileSync(__dirname + '/recheck.js', 'utf8'), spec = n => S.seatSpec(BYID[n], ART.layout(BYID[n]));
+  const RC = new Function('holesOf', 'holeName', 'BYID', src + ';return { WAS, unchecked, movedPins, recheckText };')(p => S.seatHoles(p.turn ? S.turnedSpec(spec(p.part)) : spec(p.part), p.seat), t => t, BYID);
+  const ds = { part: 'DS18B20 temperature', seat: { c: 'c', r: 10 } };
+  assert.deepStrictEqual(RC.movedPins(ds), [{ hole: 'c10', was: 'VCC', now: 'GND' }, { hole: 'c11', was: 'GND', now: 'DATA' }, { hole: 'c12', was: 'DATA', now: 'VCC' }]);
+  assert.deepStrictEqual(RC.movedPins({ ...ds, turn: true }), [{ hole: 'c12', was: 'VCC', now: 'GND' }, { hole: 'c11', was: 'GND', now: 'DATA' }, { hole: 'c10', was: 'DATA', now: 'VCC' }]);
+  assert.strictEqual(RC.movedPins({ part: 'Sound sensor KY-038', seat: { c: 'b', r: 38 } }), null, 'four pins do not fit at row 38');
+  assert.strictEqual(RC.unchecked({ parts: [ds, { ...ds, pinsOk: true }, { part: 'DS18B20 temperature' }, { part: 'HC-SR04 distance', seat: { c: 'a', r: 1 } }] }).length, 1);
+  for (const n in RC.WAS) assert(RC.movedPins({ part: n, seat: { c: 'a', r: 1 } }).length, n + ' did not move, take it off the list');
+}
+console.log('2.8 ok');
