@@ -90,7 +90,7 @@ function projectsHTML() {
   folderOpen = null;
   const mine = DB.saved.find(c => c.name === DB.cur.origin);
   return `<div class="head"><div><h1>Projects</h1><div class="sub">Your circuits and ready-made starters</div></div><button class="primary plus" data-blank aria-label="New project">+</button></div>
-  <div class="card"><h3>On the bench: ${esc(DB.cur.name)}</h3><p class="dim">${saveState()}${mine?.savedAt ? ' · last saved ' + when(mine.savedAt) : ''}</p><div class="bar"><button class="primary" data-save>Save</button><button data-build>Build it for real</button><button data-share>Share</button></div></div>
+  <div class="card"><h3>On the bench: ${esc(DB.cur.name)}</h3><p class="dim">${saveState()}${mine?.savedAt ? ' · last saved ' + when(mine.savedAt) : ''}</p><div class="bar"><button class="primary" data-save>Save</button><button data-build>Build it for real</button><button data-share>Share</button><button data-ai>Copy for AI</button></div></div>
   <input id="prq" placeholder="Search your projects" value="${esc(projQuery)}" style="margin-bottom:10px"><div id="plist">${projectList()}</div>`;
 }
 function projectList() {
@@ -241,7 +241,7 @@ document.addEventListener('click', e => {
   if ('mode' in d) { mode = mode === d.mode ? null : d.mode; sel = guide = null; pending = highlight = []; return render(); }
   if ('cancel' in d) { mode = sel = guide = null; pending = highlight = []; return render(); }
   if ('power' in d) { sel = null; return setPower(!powered); }
-  if ('undo' in d) { if (!undo.length) return toast('Nothing to undo.'); const now = DB.cur; DB.cur = JSON.parse(undo.pop()); if (DB.cur.uid === now.uid) { DB.cur.name = now.name; DB.cur.origin = now.origin; DB.cur.base = now.base; } else lesson = null; ampPart = null; ohmPair = []; sel = mode = null; pending = []; burnt = null; changed(); return render(); }
+  if ('undo' in d) { if (!undo.length) return toast('Nothing to undo.'); const now = DB.cur; DB.cur = JSON.parse(undo.pop()); if (DB.cur.uid === now.uid) { DB.cur.name = now.name; DB.cur.origin = now.origin; DB.cur.base = now.base; DB.cur.goal = now.goal; } else lesson = null; ampPart = null; ohmPair = []; sel = mode = null; pending = []; burnt = null; changed(); return render(); }
   if ('fit' in d) return fit();
   if ('unprobe' in d) { meterKind === 'V' ? probe = null : meterKind === 'A' ? ampPart = null : ohmPair = []; return drawLive(); }
   if ('del' in d) { snap(); if (sel.wire !== undefined) { const [w] = DB.cur.wires.splice(sel.wire, 1); if (!DB.cur.wires.some(x => wireKey(x) === wireKey(w))) delete DB.cur.colours?.[wireKey(w)]; } else { const p = partById(sel.part), mine = new Set(BYID[p.part].shape === 'mod' ? pinsOf(p) : []); DB.cur.wires = DB.cur.wires.filter(w => !w.some(x => mine.has(x))); DB.cur.parts = DB.cur.parts.filter(q => q !== p); } sel = null; burnt = null; probe = null; ampPart = null; ohmPair = []; changed(); return render(); }
@@ -258,11 +258,22 @@ document.addEventListener('click', e => {
   if ('set' in d) { DB[d.set] = !DB[d.set]; store(); return render(); }
   if ('board' in d) return setBoards(+d.board);
   if ('share' in d) return shareSheet();
+  if ('ai' in d) return aiSheet();
+  if ('readyes' in d) { const p = partById(sel.part); (p.state.read ||= {})[d.readyes] = reading(p.part, p.state, d.readyes) ? 0 : 1; store(); return render(); }
   if ('start' in d) return startSheet();
   if ('speed' in d) { DB.speed = SPEEDS[(SPEEDS.indexOf(simSpeed()) + 1) % SPEEDS.length]; store(); return render(); }
   if ('turn' in d) return turnPart(partById(sel.part));
   if ('paint' in d) return paintSheet();
   if ('glass' in d) { DB.noglass = !DB.noglass; store(); return render(); }
+});
+document.addEventListener('input', e => {
+  const k = e.target.dataset.read; if (!k || !sel) return; const p = partById(sel.part), r = SENSORS[p.part].reads[k], v = e.target.value.trim() === '' ? NaN : +e.target.value;
+  if (!(v >= r.min && v <= r.max)) return;            // half typed: wait for the rest
+  (p.state.read ||= {})[k] = v; document.querySelectorAll('#hint [data-read="' + k + '"]').forEach(x => { if (x !== e.target) x.value = v; }); $('#alt').textContent = capWords(altNow(p)); store(); drawLive();
+});
+document.addEventListener('change', e => {
+  const k = e.target.dataset.read; if (!k || !sel) return; const p = partById(sel.part), r = SENSORS[p.part].reads[k], now = reading(p.part, p.state, k);
+  if (+e.target.value !== now || e.target.value.trim() === '') { e.target.value = now; toast(`${r.name} goes from ${r.min} to ${r.max}${r.unit ? ' ' + r.unit : ''}.`); }
 });
 document.addEventListener('input', e => { if ('x' in e.target.dataset && sel) { partById(sel.part).state.x = +e.target.value; store(); drawLive(); } });
 document.addEventListener('change', e => {

@@ -177,6 +177,7 @@ const MODELS = {
     },
     after: (s, n, p, m, inf) => {
       const q = P(p), at = x => p.def.pins.indexOf(x), G = n[at('GND')], v = s.v(n[at(q.pwr)], G); inf.on = m.on; inf.v = v;
+      if (p.def.look === 'servo') { const to = servoAngle(s.sim.duty.get(n[at('SIG')])); if (to !== null && m.on) { m.deg ??= (p.state.x ?? 50) * 1.8; m.deg += Math.max(-.6, Math.min(.6, to - m.deg)); } else if (!s.sim.duty.has(n[at('SIG')])) delete m.deg; inf.deg = m.deg; }   // about 0.1 s for 60°
       if (v > q.vcc[1] * 1.08) return `${v.toFixed(1)} V on ${q.pwr} is too much. This module takes up to ${q.vcc[1]} V.`;
       if (v < -.7) return 'Power is connected backwards: swap the power and GND wires.';
       if (q.pinMax) for (let k = 0; k < n.length; k++) { const name = p.def.pins[k]; if (name === q.pwr || name === 'GND' || q.out[name]) continue; const u = s.v(n[k], G); if (u > q.pinMax) return `${u.toFixed(1)} V reached the ${name} pin, which can only take ${q.pinMax} V. Use a voltage divider.`; }
@@ -185,14 +186,16 @@ const MODELS = {
   // microcontroller boards: p.state.pins = {name:'high'|'low'|'blink'}, p.state.prog = blocks (see program.js), which win over pins
   mcu: {
     stamp: (s, n, p, m) => {
-      const q = P(p), pins = p.def.pins, prog = p.state.prog; if (m.prog !== prog) { m.prog = prog; m.run = prog && compileProg(prog); }   // a changed program starts again
+      const q = P(p), pins = p.def.pins, prog = p.state.prog; 
+      // a changed program starts again, and so does one whose sensors or motors were wired to other pins
+      if (m.prog !== prog || m.sim !== s.sim) { const wired = prog ? wiredPins(s.sim, p, prog) : ''; if (m.prog !== prog || m.wired !== wired) m.run = prog && compileProg(prog); m.prog = prog; m.sim = s.sim; m.wired = wired; }
       const gnds = pins.map((x, k) => /^GND/.test(x) ? k : -1).filter(k => k >= 0), G = n[gnds[0]];
       gnds.slice(1).forEach(k => s.g(G, n[k], 100));
       pins.forEach((x, k) => {
         if (x === '3V3' && !p.state.off) s.src(n[k], G, 3.3, .8);
         else if ((x === '5V' || x === 'VBUS') && !p.state.off) s.src(n[k], G, 5, .5);
         else if (p.state.off) return;
-        else if (m.run && x in m.run.out) s.src(n[k], G, m.run.out[x] ? q.io : 0, 40);
+        else if (m.run && x in m.run.out) { s.src(n[k], G, m.run.out[x] * q.io, 40); s.sim.duty.set(n[k], m.run.out[x]); }   // a fast on-off signal counts as its average voltage
         else if (m.run?.ups.includes(x)) s.src(n[k], G, q.io, 45000);
         else { const st = p.state.pins?.[x]; if (st) s.src(n[k], G, st === 'high' || st === 'blink' && s.t % 1 < .5 ? q.io : 0, 40); }
       });
@@ -204,9 +207,9 @@ const MODELS = {
         if (/^(GND|VIN|RAW)/.test(x)) continue;
         if (x === '3V3' || x === '5V' || x === 'VBUS') { const nom = x === '3V3' ? 3.3 : 5; if (u > nom + .6) return `${u.toFixed(1)} V was fed into the ${x} pin.`; if (!p.state.off && u < nom - 1.5) return `The ${x} pin is shorted to ground or badly overloaded.`; continue; }
         if (u > q.pinMax || u < -.6) return `${u.toFixed(1)} V reached pin ${x}. This board's pins only take 0 to ${q.pinMax} V.`;
-        const st = run && x in run.out ? (run.out[x] ? 'high' : 'low') : run?.ups.includes(x) ? '' : p.state.pins?.[x]; if (st) { const want = st === 'high' || st === 'blink' && (s.t - s.dt) % 1 < .5 ? q.io : 0; const i = Math.abs(want - u) / 40; if (i > .045) return `Pin ${x} is giving ${amps(i)}. A pin can only give about 20 to 40 mA.`; }
+        const st = run?.ups.includes(x) ? '' : p.state.pins?.[x], mine = run && x in run.out; if (mine || st) { const want = mine ? run.out[x] * q.io : st === 'high' || st === 'blink' && (s.t - s.dt) % 1 < .5 ? q.io : 0; const i = Math.abs(want - u) / 40; if (i > .045) return `Pin ${x} is giving ${amps(i)}. A pin can only give about 20 to 40 mA.`; }
       }
-      if (run && !p.state.off) { progStep(run, x => s.v(n[pins.indexOf(x)], G)); inf.out = { ...run.out }; }
+      if (run && !p.state.off) { if (s.sim.steps > 5 || !p.state.prog.some(usesDevice)) progStep(run, x => s.v(n[pins.indexOf(x)], G), b => ask(s.sim, p, b)); inf.out = { ...run.out }; }
     }
   },
 };
@@ -216,6 +219,11 @@ MODELS.seg7 = {   // LEDs sharing one pin (7-segment, RGB, bar)
   stamp: (s, n, p, m) => { const com = n[n.length - 1], q = p.def.p; for (let k = 0; k < n.length - 1; k++) { const vf = q.rgb ? [2, 3, 3.1][k] : q.vf, [a, c] = q.ca ? [com, n[k]] : [n[k], com]; junctionStamp(s, a, c, m, 'v' + k, isat(vf, .01, 2), 2); } },
   after: (s, n, p, m, inf) => { const com = n[n.length - 1], q = p.def.p; inf.lit = []; for (let k = 0; k < n.length - 1; k++) { const vf = q.rgb ? [2, 3, 3.1][k] : q.vf, v = s.v(n[k], com) * (q.ca ? -1 : 1), i = v > 0 ? isat(vf, .01, 2) * (Math.exp(Math.min(v / (2 * VT), 80)) - 1) : 0; inf.lit[k] = i > .0005; if (i > .03) return `Segment ${p.def.pins[k]} is taking ${amps(i)}. Each one needs its own resistor.`; } }
 };
+// the wiring of a program block, looked up once and kept until something on the bench changes
+function linkOf(sim, board, b) { let l = sim.links.get(b); if (!l) sim.links.set(b, l = hookup(sim.circuit, board, b)); return l; }
+function usesDevice(b) { return isDevice(b) || ['do', 'yes', 'no'].some(k => b[k]?.some(usesDevice)); }
+function wiredPins(sim, board, prog) { const out = []; progEach(prog, b => { if (isDevice(b)) out.push(linkOf(sim, board, b).pins); }); return JSON.stringify(out); }
+function ask(sim, board, b) { const link = linkOf(sim, board, b); if (b.t === 'if') return sense(sim, board, b, link).v ?? null; return link.problem ? null : drivePins(b, link.pins); }
 MODELS.hbridge = {
   stamp: (s, n, p, m) => {
     const q = p.def.p, at = x => n[p.def.pins.indexOf(x)], G = at('GND'), V = at(q.five ? '12V' : 'VM'), vm = s.old(V, G);
@@ -225,8 +233,10 @@ MODELS.hbridge = {
       if (vm < q.vcc[0] * .9) continue;
       // enable jumper: on unless something is wired to it and holds it low
       const enOn = !en || !p.used?.[p.def.pins.indexOf(en)] || s.old(at(en), G) > 2;
-      if (!enOn) continue;
-      s.old(at(i), G) > 2 ? s.src(at(o), G, Math.max(0, vm - q.drop), 1) : s.g(at(o), G, 1);
+      // a speed signal switches the motor on and off quickly: here it gets the average
+      const duty = en ? s.sim.duty.get(at(en)) : undefined, speed = duty > 0 && duty < 1 ? duty : 0;
+      if (!enOn && !speed) continue;
+      s.old(at(i), G) > 2 ? s.src(at(o), G, Math.max(0, vm - q.drop) * (speed || 1), 1) : s.g(at(o), G, 1);
     }
   },
   after: (s, n, p) => { const q = p.def.p, at = x => n[p.def.pins.indexOf(x)], v = s.v(at(q.five ? '12V' : 'VM'), at('GND')); if (v > q.vcc[1]) return `${v.toFixed(1)} V is more than this driver's ${q.vcc[1]} V limit.`; if (v < -.7) return 'Motor power is connected backwards.'; }

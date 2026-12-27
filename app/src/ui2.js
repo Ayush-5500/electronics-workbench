@@ -111,7 +111,7 @@ function caps(root) {
 }
 
 /* Nothing goes into Projects unless Save is pressed. */
-const content = c => JSON.stringify([c.parts, c.wires, ...(Object.keys(c.colours || {}).length ? [c.colours] : []), ...(c.boards > 1 ? [c.boards] : [])], (k, v) => k === 'pinsOk' ? undefined : v);
+const content = c => JSON.stringify([c.parts, c.wires, ...(Object.keys(c.colours || {}).length ? [c.colours] : []), ...(c.boards > 1 ? [c.boards] : []), ...(c.goal ? ['goal', c.goal] : [])], (k, v) => k === 'pinsOk' ? undefined : v);
 // is there work on the bench that would be lost?
 const dirty = () => { const c = DB.cur, s = DB.saved.find(x => x.name === c.origin); return (c.parts.length || c.wires.length) > 0 && (s ? c.name !== s.name || content(c) !== content(s) : content(c) !== (c.base ?? content(newBoard()))); };
 // tells one bench from another, so Undo knows whether it is stepping back within the same circuit

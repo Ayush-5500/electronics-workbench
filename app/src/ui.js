@@ -22,7 +22,7 @@ function validCircuit(c) {
   const n = c.boards ?? 1, ok = t => validTerm(t, n); if (!Number.isInteger(n) || n < 1 || n > MAX_BOARDS) return false;
   return c.parts.every(p => { const d = p && BYID[p.part]; if (!d || !Number.isInteger(p.id) || !p.state || typeof p.state !== 'object' || (p.state.prog !== undefined && !validProg(p.state.prog, d))) return false; return d.shape === 'mod' ? Number.isFinite(p.x) && Number.isFinite(p.y) && !(p.seat?.r > n * ROWS) : Array.isArray(p.pins) && p.pins.length === d.pins.length && p.pins.every(ok); })
     && (c.colours === undefined || (!!c.colours && typeof c.colours === 'object' && Object.values(c.colours).every(x => /^#[0-9a-f]{6}$/.test(x))))
-    && c.wires.every(w => Array.isArray(w) && w.length === 2 && w.every(ok));
+    && (c.goal === undefined || typeof c.goal === 'string') && c.wires.every(w => Array.isArray(w) && w.length === 2 && w.every(ok));
 }
 function validDB(d) {
   return !!d && d.app === 'workbench' && d.v === 1 && validCircuit(d.cur) && Array.isArray(d.saved) && d.saved.every(validCircuit) && Array.isArray(d.custom) && d.custom.every(c => c && typeof c.name === 'string' && CATS.some(k => k[0] === c.cat))
@@ -58,6 +58,9 @@ function setBoards(by) {
   snap(); to > 1 ? DB.cur.boards = to : delete DB.cur.boards; changed(); fit(); render();
 }
 const partById = id => DB.cur.parts.find(p => p.id === id);
+// "SG90 servo", or "SG90 servo #2" when there are several of them
+const twinNo = p => { const all = DB.cur.parts.filter(q => q.part === p.part); return all.length > 1 ? ' #' + (all.indexOf(p) + 1) : ''; };
+const tagOf = p => p ? p.part + twinNo(p) : 'a deleted part', shortTag = p => p.part.split(' ')[0] + twinNo(p);
 const SPECS = {};
 const specOf = d => d.name in SPECS ? SPECS[d.name] : (SPECS[d.name] = d.shape === 'mod' ? seatSpec(d, ART.layout(d)) : null);
 const TURNED = {}, specFor = p => { const sp = specOf(BYID[p.part]); return p.turn && sp ? TURNED[p.part] ||= turnedSpec(sp) : sp; };
@@ -174,6 +177,11 @@ function check() {
   for (let i = 0; i < steps && (i < 300 || Date.now() - t0 < 400); i++) { const b = test.step(); if (b.length) { out.push({ burn: true, id: b[0].part.id, text: `${b[0].part.def.name}: ${b[0].why}` }); break; } }
   if (test.shaky) out.push({ text: 'This circuit does not settle in the simulation, so its readings may be wrong.' });
   unchecked(DB.cur).forEach(p => out.push({ text: `${p.part}: its pin order was corrected, check its wires. ${recheckText(p)}` }));
+  const said = new Set();
+  test.parts.filter(p => p.state.prog).forEach(p => progEach(p.state.prog, b => {
+    if (!isDevice(b)) return; const l = hookup(c, p, b), why = l.problem || (b.t === 'if' ? sense(test, p, b, l).why : b.t === 'motor' && b.way !== 'stop' && b.pct < 100 ? l.note : ''), dev = partById(b.id), t = `Program: ${dev ? tagOf(dev) + '. ' : ''}${why}`;
+    if (why && !said.has(t)) { said.add(t); out.push({ text: t }); }
+  }));
   test.parts.forEach((p, k) => {
     const d = p.def, pins = p.pins;
     if ((d.shape === 'two' || d.shape === 'row') && new Set(pins.map(netName)).size < pins.length) out.push({ text: `${d.name}: two of its legs are in the same row, so they are joined together.` });
@@ -253,7 +261,7 @@ function drawMod(p, d, info, k) {
     if (d.look === 'sonar') s += [cx - 36, cx + 36].map(x => C(x, y, 19, '#c9ced4') + C(x, y, 13, '#3a3f45')).join('');
     else if (d.kind === 'motor' && d.look === 'lamp') { const a = Math.min(1, Math.abs(info?.spin || 0)); s += (a ? C(cx, y, 26, '#ffe27a', `opacity="${a * .45}"`) : '') + C(cx, y, 15, a ? '#ffe27a' : '#777'); }
     else if (d.kind === 'motor') { const sp = info?.spin || 0; s += C(cx, y, 19, '#aab2bb') + `<g class="${sp ? 'spin' : ''}" style="animation-duration:${sp ? Math.max(.25, .8 / Math.abs(sp)) : 0}s;animation-direction:${sp < 0 ? 'reverse' : 'normal'}">${L(cx - 14, y, cx + 14, y, '#333', 4)}${L(cx, y - 14, cx, y + 14, '#333', 4)}</g>` + C(cx, y, 4, '#111'); }
-    else if (d.look === 'servo') { const a = info?.on ? (p.state.x ?? 50) * 1.8 - 90 : 0; s += R(cx - 30, y - 12, 60, 24, 4, '#1f6fd1') + `<g transform="rotate(${a} ${cx} ${y})">${R(cx - 3, y - 24, 6, 28, 3, '#f2f2f2')}</g>` + C(cx, y, 6, '#ddd'); }
+    else if (d.look === 'servo') { const a = info?.on ? (info.deg ?? (p.state.x ?? 50) * 1.8) - 90 : 0; s += R(cx - 30, y - 12, 60, 24, 4, '#1f6fd1') + `<g transform="rotate(${a} ${cx} ${y})">${R(cx - 3, y - 24, 6, 28, 3, '#f2f2f2')}</g>` + C(cx, y, 6, '#ddd'); }
     else if (d.look === 'screen') s += R(cx - 46, y - 14, 92, 30, 3, info?.on ? '#8ec9ff' : '#0b1420') + (info?.on ? T(cx, y + 5, 'powered', 10, '#06121f') : '');
     else if (d.kind === 'battery') s += T(cx, y + 6, si(p.state.value ?? d.p.v, 'V'), 19, '#8fe3b0');
     else if (d.kind === 'seg7') { const on = info?.lit || []; if (d.look === 'rgb') { const c = [0, 1, 2].map(i => on[i] ? 255 : 40); s += C(cx, y, 16, `rgb(${c})`); } else if (d.look === 'seg') { const H = [[-8, -16, 16, 4], [8, -13, 4, 13], [8, 3, 4, 13], [-8, 14, 16, 4], [-12, 3, 4, 13], [-12, -13, 4, 13], [-8, -1, 16, 4], [15, 14, 4, 4]]; s += H.map(([a, c, w, h], i) => R(cx + a, y + c, w, h, 1.5, on[i] ? '#ff453a' : '#4a2a28')).join(''); } }
@@ -379,6 +387,13 @@ function benchHTML() {
   ${sel ? selCard() : hint() ? `<div id="hint" class="blur${mode === 'meter' ? ' meter' : ''}">${hint()}</div>` : ''}
   <div id="dock" class="blur"><button data-mode="wire" class="${mode === 'wire' ? 'on' : ''}">${ico('M5 19C5 9 19 15 19 5M3 19h4M17 5h4')}Wire</button><button data-mode="meter" class="${mode === 'meter' ? 'on' : ''}">${ico('M4 16a8 8 0 0 1 16 0M12 16l4-5M4 19h16')}Meter</button><button data-power class="${powered ? 'live' : ''}">${ico('M12 3v9M7 6.5a8 8 0 1 0 10 0')}Power</button><button data-clear>${ico('M4 20h16M6 16l8-11 5 4-6 7H9z')}Clear</button><button data-wipe>${ico('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13')}Delete</button><button data-undo>${ico('M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 12')}Undo</button><button data-fit>${ico('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}Fit</button></div>`;
 }
+// the pretend readings of a sensor, for the block programs
+const altNow = p => { const r = SENSORS[p.part].reads.alt; return r?.from ? `Altitude from this pressure, in metres: ${reading(p.part, p.state, 'alt')}` : ''; };
+function readRows(p) {
+  const at = (k, r, type) => `type="${type}" data-read="${k}" min="${r.min}" max="${r.max}" step="${r.step}" value="${reading(p.part, p.state, k)}" aria-label="${r.name}"`;
+  return '<small style="display:block">Pretend readings for your ESP32 program:</small>' + Object.entries(SENSORS[p.part].reads).map(([k, r]) => r.from ? '' : r.yes ? `<div class="bar read"><span>${r.name}</span><button data-readyes="${k}" class="${reading(p.part, p.state, k) ? 'on' : ''}">${reading(p.part, p.state, k) ? 'Yes' : 'No'}</button></div>`
+    : `<div class="bar read"><span>${r.name}</span><input ${at(k, r, 'range')}><input ${at(k, r, 'number')}><i>${r.unit}</i></div>`).join('') + `<small id="alt">${altNow(p)}</small>`;
+}
 function selCard() {
   if (sel.term) if (sel.part === undefined) {
     const n = litNet(sel.term), t = sel.term, row = /^([a-j])(\d+)$/.exec(t);
@@ -390,11 +405,12 @@ function selCard() {
   const p = partById(sel.part); if (!p) { sel = null; return ''; } const d = BYID[p.part];
   let body = '';
   if (d.edit) body += `<div class="bar"><input data-value value="${esc(si(p.state.value ?? d.p[d.edit === 'volt' ? 'v' : d.edit === 'ohm' ? 'ohm' : d.edit === 'farad' ? 'f' : 'h'], '').replace(' ', ''))}" style="width:130px"><span>${UNIT[d.edit]}</span><small>type 4.7k, 100n …</small></div>`;
-  if (d.slide) body += `<div class="bar"><span>${d.slide}</span><input type="range" class="grow" min="0" max="100" value="${p.state.x ?? 50}" data-x style="flex:1"></div>`;
+  if (d.slide) body += live(p.id)?.deg !== undefined ? '<small>The program turns this servo now.</small>' : `<div class="bar"><span>${d.slide}</span><input type="range" class="grow" min="0" max="100" value="${p.state.x ?? 50}" data-x style="flex:1"></div>`;
+  if (SENSORS[d.name]) body += readRows(p);
   if (d.toggle) body += `<div class="bar"><button data-toggle class="${p.state.on ? 'on' : ''}">${d.toggle}: ${p.state.on ? 'on' : 'off'}</button></div>`;
   if (canProgram(d)) body += `<div class="bar"><button class="primary" data-prog="${p.id}">${p.state.prog ? `Program: ${progCount(p.state.prog)} blocks` : 'Make a program'}</button></div><small>Or set one pin by hand:</small>`;
   if (d.kind === 'mcu') body += `<div class="bar"><select data-pin class="grow" style="flex:1">${d.pins.filter(x => !/^(GND|3V3|5V|VIN|VBUS)/.test(x)).map(x => `<option ${x === mode?.pin ? 'selected' : ''}>${x}</option>`).join('')}</select>${['high', 'low', 'blink', ''].map(v => `<button data-state="${v}">${v || 'free'}</button>`).join('')}</div><small>${canProgram(d) ? 'Simplified: it runs the blocks you put together here, not Arduino code. The program wins over pins set by hand.' : 'Simplified: the board does not run code. You set what each pin does.'}</small>`;
-  return `<div id="hint" class="blur" style="display:block;white-space:normal;width:96%;max-height:45%;overflow:auto"><div class="bar" style="margin:0"><b class="grow">${esc(d.name)}</b><span id="cur" class="good"></span><button data-cancel>✕</button></div><small>${d.full ? 'Full circuit maths' : 'Simplified behaviour'}${d.check ? ' · check leg order on your part' : ''}${d.note ? ' · ' + esc(d.note) : ''}</small>${body}<div class="bar" style="margin-bottom:0"><button data-move>Move</button>${d.shape !== 'mod' || p.seat ? '<button data-turn>Turn</button>' : ''}<button data-info="${esc(d.name)}">Pins</button><button class="danger" data-del>Delete</button></div></div>`;
+  return `<div id="hint" class="blur" style="display:block;white-space:normal;width:96%;max-height:45%;overflow:auto"><div class="bar" style="margin:0"><b class="grow">${esc(tagOf(p))}</b><span id="cur" class="good"></span><button data-cancel>✕</button></div><small>${d.full ? 'Full circuit maths' : 'Simplified behaviour'}${d.check ? ' · check leg order on your part' : ''}${d.note ? ' · ' + esc(d.note) : ''}</small>${body}<div class="bar" style="margin-bottom:0"><button data-move>Move</button>${d.shape !== 'mod' || p.seat ? '<button data-turn>Turn</button>' : ''}<button data-info="${esc(d.name)}">Pins</button><button class="danger" data-del>Delete</button></div></div>`;
 }
 function place(term, x, y) {
   const d = BYID[mode.place], moving = mode.id !== undefined && partById(mode.id); let pins = null;
@@ -484,9 +500,9 @@ function gestures(svg) {
   };
 }
 function buildSteps() {
-  const where = t => t[0] === 'm' ? (() => { const [id, k] = t.slice(1).split('.').map(Number), p = partById(id); return `${BYID[p.part].name} ${BYID[p.part].pins[k]}`; })() : holeName(t);
+  const where = t => t[0] === 'm' ? (() => { const [id, k] = t.slice(1).split('.').map(Number), p = partById(id); return `${tagOf(p)} ${BYID[p.part].pins[k]}`; })() : holeName(t);
   const kinds = wireKinds(circuit());
-  return [...DB.cur.parts.map(p => { const d = BYID[p.part]; const v = p.state.value ? si(p.state.value, UNIT[d.edit] || '') + ' ' : ''; return { part: p.id, pins: pinsOf(p), text: d.shape === 'mod' ? (holesOf(p) ? `Push the ${d.name} into the board: ${d.pins[0]} in ${holeName(holesOf(p)[0])}, ${d.pins.at(-1)} in ${holeName(holesOf(p).at(-1))}` : `Take the ${d.name}`) : `${v}${d.name}: ${d.shape === 'dip' ? 'pin 1 at ' + holeName(p.pins[0]) : d.pins[0] === 'a' ? p.pins.map(holeName).join(' and ') : p.pins.map((h, k) => ({ A: '+ leg', K: '− leg' }[d.pins[k]] || d.pins[k]) + ' ' + holeName(h)).join(', ')}` }; }),
+  return [...DB.cur.parts.map(p => { const d = BYID[p.part]; const v = p.state.value ? si(p.state.value, UNIT[d.edit] || '') + ' ' : ''; return { part: p.id, pins: pinsOf(p), text: d.shape === 'mod' ? (holesOf(p) ? `Push the ${tagOf(p)} into the board: ${d.pins[0]} in ${holeName(holesOf(p)[0])}, ${d.pins.at(-1)} in ${holeName(holesOf(p).at(-1))}` : `Take the ${tagOf(p)}`) : `${v}${d.name}: ${d.shape === 'dip' ? 'pin 1 at ' + holeName(p.pins[0]) : d.pins[0] === 'a' ? p.pins.map(holeName).join(' and ') : p.pins.map((h, k) => ({ A: '+ leg', K: '− leg' }[d.pins[k]] || d.pins[k]) + ' ' + holeName(h)).join(', ')}` }; }),
     ...DB.cur.wires.map((w, i) => ({ wire: i, pins: w, text: `${colourName(wireColour(w, kinds[i]))} wire: ${where(w[0])} → ${where(w[1])}` }))];
 }
 // the area everything takes up. rows: how much of a single board to show at least

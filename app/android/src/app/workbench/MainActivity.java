@@ -2,6 +2,7 @@ package app.workbench;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -123,6 +124,16 @@ public class MainActivity extends Activity {
     }
 
     @JavascriptInterface public void shareText(final String text) { share(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)); }
+
+    /** Text only, for pasting into an AI chat. Tells the page whether it worked. */
+    @JavascriptInterface public void copy(final String text) {
+        runOnUiThread(() -> {
+            boolean done = true;
+            try { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Workbench circuit", text)); }
+            catch (Exception e) { Log.w("Workbench", "copy", e); done = false; } // too long for the clipboard
+            web.evaluateJavascript("copied(" + done + ")", null);
+        });
+    }
 
     private void share(final Intent send) {
         runOnUiThread(() -> { try { startActivity(Intent.createChooser(send, "Share circuit")); } catch (Exception e) { say("Sharing could not be opened."); } });

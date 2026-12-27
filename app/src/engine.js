@@ -22,6 +22,7 @@ function limit(v, old, nvt, vc) {
 class Sim {
   // circuit: {parts:[{id, pins:[terminal], model, state}], wires:[[t1,t2]]}
   constructor(circuit, models) {
+    this.circuit = circuit; this.links = new Map(); this.duty = new Map(); this.steps = 0;   // for block programs: found wiring per block, and how much of the time a net is high
     this.models = models; this.parts = circuit.parts; this.t = 0; this.dt = 1e-3;
     const up = {}; const find = x => { while (up[x] !== undefined) x = up[x]; return x; };
     for (const [a, b] of circuit.wires) { const x = find(netName(a)), y = find(netName(b)); if (x !== y) up[x] = y; }
@@ -43,7 +44,7 @@ class Sim {
       if (this.ref !== null) A[this.ref][this.ref] += 1;
       let limited = false;
       const s = {
-        dt: this.dt, t: this.t, fresh: it === 0,
+        sim: this, dt: this.dt, t: this.t, fresh: it === 0,
         g: (a, c, G) => { A[a][a] += G; A[c][c] += G; A[a][c] -= G; A[c][a] -= G; },
         i: (a, c, I) => { b[a] -= I; b[c] += I; },                 // current I flows a -> c inside the element
         src: (p, m, V, R) => { s.g(p, m, 1 / R); s.i(m, p, V / R); },   // voltage source with series resistance
@@ -62,11 +63,11 @@ class Sim {
     }
     this.unstable = !ok; this.rough = ok ? Math.max(0, this.rough - .05) : Math.min(20, this.rough + 1);
     for (let i = 0; i < N; i++) if (!Number.isFinite(x[i])) x[i] = 0;
-    this.v = x; this.t += this.dt;
+    this.v = x; this.t += this.dt; this.steps++;
     const burns = [];
     this.parts.forEach((p, k) => {
       const m = this.models[p.model]; if (!m.after) return;
-      const why = m.after({ v: (a, c) => x[a] - (c === undefined ? 0 : x[c]), dt: this.dt, t: this.t }, p.n, p, this.mem[k], this.info[k]);
+      const why = m.after({ v: (a, c) => x[a] - (c === undefined ? 0 : x[c]), sim: this, dt: this.dt, t: this.t }, p.n, p, this.mem[k], this.info[k]);
       if (why) burns.push({ part: p, why });
     });
     return burns.sort((a, b) => (a.part.model === 'battery') - (b.part.model === 'battery'));   // blame the part before the supply

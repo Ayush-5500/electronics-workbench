@@ -1,6 +1,6 @@
 const assert = require('assert');
 global.VT = .02585;
-Object.assign(global, require('./engine.js'), require('./program.js'), require('./models.js'));
+Object.assign(global, require('./engine.js'), require('./program.js'), require('./sense.js'), require('./models.js'));
 const P = require('./parts.js');
 const fs = require('fs');
 new Function('add', 'words', fs.readFileSync(__dirname + '/chips.js', 'utf8'))(
@@ -241,3 +241,66 @@ console.log('2.7 ok');
   for (const n in RC.WAS) assert(RC.movedPins({ part: n, seat: { c: 'a', r: 1 } }).length, n + ' did not move, take it off the list');
 }
 console.log('2.8 ok');
+
+/* ---- 2.9: sensors, motor speed and servo in the block programs ---- */
+{
+  Object.assign(global, { joined: V.joined, ohmsBetween: V.ohmsBetween });
+  const X = require('./sense.js'), RES = 'Carbon film resistor ¼W', pinsAt = (n, m) => BYID[n].pins.map(x => m[x] || 'z' + n + x), LED = [set('23', 1)], DARK = [set('23', 0)];
+  const askIf = (id, read, is, v, yes = LED, no = DARK) => ({ t: 'if', id, read, is, v, yes, no });
+  const lit = sim => { assert.deepStrictEqual(sim.run(60), []); return sim.volts('e23') > 3; };
+  // the board gives 3.3 V on 'e3V3', 5 V on 'e5V' and GND on 'N'
+  const WIRED = {
+    'HC-SR04 distance': [{ VCC: 'e5V', Trig: 'e19', Echo: 'echo', GND: 'N' }, [[RES, ['echo', 'e34'], { value: 1000 }], [RES, ['e34', 'mid'], { value: 1000 }], [RES, ['mid', 'N'], { value: 1000 }]], { Trig: '19', Echo: '34' }],
+    'DHT22 temperature and humidity': [{ VCC: 'e3V3', DATA: 'e17', GND: 'N' }, [], { DATA: '17' }],
+    'BMP280 pressure': [{ VCC: 'e3V3', SDA: 'e21', SCL: 'e22', GND: 'N' }, [], { SDA: '21', SCL: '22' }],
+    'MPU-6050 motion': [{ VCC: 'e3V3', SDA: 'e21', SCL: 'e22', GND: 'N' }, [], { SDA: '21', SCL: '22' }],
+    'DS18B20 temperature': [{ VCC: 'e3V3', DATA: 'e4', GND: 'N' }, [[RES, ['e4', 'e3V3'], { value: 4700 }]], { DATA: '4' }],
+    'NEO-6M GPS': [{ VCC: 'e3V3', TX: 'e16', RX: 'e17', GND: 'N' }, [], { TX: '16' }],
+  };
+  for (const [name, [at, more, pins]] of Object.entries(WIRED)) {
+    const bench = (b, state = {}, over = {}) => blk([b], {}, [[name, pinsAt(name, { ...at, ...over }), state], ...more]);
+    for (const [k, r] of Object.entries(X.SENSORS[name].reads)) {
+      const v = X.reading(name, {}, k); assert(v >= r.min && v <= r.max, name + k);
+      assert(lit(bench(askIf(1, k, 'above', v - .5))), name + ' ' + k + ' above'); assert(!lit(bench(askIf(1, k, 'below', v - .5))), name + ' ' + k + ' below');
+      // no power, no shared GND, no signal wire: neither above nor below, and never a crash
+      const signal = Object.keys(X.SENSORS[name].need).at(-1);
+      for (const over of [{ VCC: 'q1' }, { GND: 'q2' }, { [signal]: 'q3' }]) for (const is of ['above', 'below']) assert(!lit(bench(askIf(1, k, is, is === 'above' ? -9999 : 9999), {}, over)), name + ' ' + k + ' read without ' + Object.keys(over));
+      if (!r.from && !r.yes) { assert.strictEqual(X.reading(name, { read: { [k]: r.max } }, k), r.max); assert.strictEqual(X.reading(name, { read: { [k]: 1e9 } }, k), r.max); assert.strictEqual(X.reading(name, { read: { [k]: '<b>' } }, k), r.def); }
+    }
+    s = bench(askIf(1, Object.keys(X.SENSORS[name].reads)[0], 'above', 0)); assert.deepStrictEqual(X.hookup(s.circuit, s.parts[0], s.parts[0].state.prog[0]), { pins });
+  }
+  // a changed pretend reading counts at once, without starting the program again
+  { const [at, more] = WIRED['HC-SR04 distance'], state = {}; s = blk([askIf(1, 'distance', 'below', 20)], {}, [['HC-SR04 distance', pinsAt('HC-SR04 distance', at), state], ...more]); assert(!lit(s)); state.read = { distance: 12 }; assert(lit(s)); state.read.distance = 20; assert(!lit(s)); }
+  // the first milliseconds, before a sensor has its power, must not run Otherwise
+  { const [at, more] = WIRED['HC-SR04 distance']; s = blk([askIf(1, 'distance', 'below', 20, [pause(5)], [set('23', 1), pause(500)])], {}, [['HC-SR04 distance', pinsAt('HC-SR04 distance', at), { read: { distance: 5 } }], ...more]); assert(!/1/.test(wave(s, 'e23', 60)), 'Otherwise ran at power on'); }
+  // three of the same sensor stay apart
+  { const all = []; [['19', '34', 5], ['18', '35', 300], ['5', 'VP', 300]].forEach(([t, e, d], i) => all.push(['HC-SR04 distance', pinsAt('HC-SR04 distance', { VCC: 'e5V', Trig: 'e' + t, Echo: 'q' + i, GND: 'N' }), { read: { distance: d } }]));
+    [['34'], ['35'], ['VP']].forEach(([e], i) => all.push([RES, ['q' + i, 'e' + e], { value: 1000 }], [RES, ['e' + e, 'N'], { value: 2000 }]));
+    for (const [id, near] of [[1, true], [2, false], [3, false]]) assert.strictEqual(lit(blk([askIf(id, 'distance', 'below', 20)], {}, all)), near, 'sensor ' + id); }
+  // too small an Echo signal, a GPS without a position, a DS18B20 without its resistor
+  { const at = WIRED['HC-SR04 distance'][0]; assert(!lit(blk([askIf(1, 'distance', 'below', 400)], {}, [['HC-SR04 distance', pinsAt('HC-SR04 distance', at), {}], [RES, ['echo', 'e34'], { value: 10000 }], [RES, ['e34', 'N'], { value: 1000 }]]))); }
+  { const at = pinsAt('NEO-6M GPS', WIRED['NEO-6M GPS'][0]), no = { read: { fix: 0 } }; assert(!lit(blk([askIf(1, 'speed', 'below', 500)], {}, [['NEO-6M GPS', at, no]]))); assert(lit(blk([askIf(1, 'fix', 'below', 1)], {}, [['NEO-6M GPS', at, no]]))); }
+  s = blk([askIf(1, 'temp', 'above', 0)], {}, [['DS18B20 temperature', pinsAt('DS18B20 temperature', WIRED['DS18B20 temperature'][0])]]); assert(/4\.7 kΩ/.test(X.hookup(s.circuit, s.parts[0], s.parts[0].state.prog[0]).problem));
+  near(X.reading('BMP280 pressure', { read: { pres: 1013.25 } }, 'alt'), 0, 1, 'sea level'); near(X.reading('BMP280 pressure', { read: { pres: 900 } }, 'alt'), 989, 1, '900 hPa');
+  // motor: direction, speed, stop, and the ENA jumper
+  const L = { '12V': 'bat', GND: 'N', IN1: 'e26', IN2: 'e27', ENA: 'e25', IN3: 'e14', IN4: 'e13', ENB: 'e4', OUT1: 'm1', OUT2: 'm2', OUT3: 'm3', OUT4: 'm4' };
+  const drive = (prog, over = {}, n = 100) => { const sim = blk(prog, {}, [['L298N motor driver', pinsAt('L298N motor driver', { ...L, ...over })], ['2S 18650 pack 7.4V', ['bat', 'N']], ['BO gear motor', ['m1', 'm2']], ['BO gear motor', ['m3', 'm4']]]); if (over.ENA === 'jumper') sim.parts[1].used[BYID['L298N motor driver'].pins.indexOf('ENA')] = false; assert.deepStrictEqual(sim.run(n), []); return [sim.volts('m1') - sim.volts('m2'), sim.volts('m3') - sim.volts('m4')]; };
+  const M = (way, pct, side = 'A') => ({ t: 'motor', id: 1, side, way, pct }), full = drive([M('forward', 100)])[0]; assert(full > 4.5 && full < 5.6, 'full ' + full);
+  near(drive([M('forward', 50)])[0], full / 2, .03, 'half'); near(drive([M('back', 100)])[0], -full, .02, 'back'); near(drive([M('back', 30)])[0], -full * .3, .05, 'back slow');
+  for (const m of [M('stop', 60), M('forward', 0)]) assert(Math.abs(drive([m])[0]) < .05, 'stopped'); assert(Math.abs(drive([M('forward', 100)])[1]) < .05, 'only motor A'); near(drive([M('back', 100, 'B')])[1], -full, .02, 'B back');
+  near(drive([M('forward', 40)], { ENA: 'jumper' })[0], full, .02, 'jumper fitted: full speed'); assert(Math.abs(drive([M('forward', 100)], { IN1: 'q9' })[0]) < .05, 'IN1 loose');
+  near(drive([set('26', 1), set('25', 1)])[0], full, .02, 'by single pins, as in 2.8');
+  // stop the motor below 20 cm: the example this version was made for
+  { const [at, more] = WIRED['HC-SR04 distance'], state = {}, list = [['HC-SR04 distance', pinsAt('HC-SR04 distance', at), state], ...more], id = list.length + 1;
+    s = blk([askIf(1, 'distance', 'below', 20, [{ ...M('stop', 0), id }], [{ ...M('forward', 80), id }])], {}, [...list, ['L298N motor driver', pinsAt('L298N motor driver', L)], ['2S 18650 pack 7.4V', ['bat', 'N']], ['BO gear motor', ['m1', 'm2']]]);
+    const spin = () => { assert.deepStrictEqual(s.run(50), []); return s.info.at(-1).spin; }; assert(spin() > .5); state.read = { distance: 10 }; assert.strictEqual(spin(), 0); state.read.distance = 90; assert(spin() > .5); }
+  // servo
+  const turn = (deg, over = {}) => { const sim = blk([{ t: 'servo', id: 1, deg }], {}, [['SG90 servo', pinsAt('SG90 servo', { VCC: 'e5V', GND: 'N', SIG: 'e18', ...over })]]); assert.deepStrictEqual(sim.run(400), []); return sim.info[1].deg; };
+  for (const d of [0, 1, 90, 180]) near(turn(d) + 1, d + 1, .001, 'servo ' + d); assert.strictEqual(turn(90, { SIG: 'q1' }), undefined); assert.strictEqual(turn(90, { GND: 'q1' }), undefined); assert.strictEqual(turn(90, { VCC: 'q1' }), undefined);
+  // saved blocks: judged without looking at the bench, so a deleted part never spoils a project
+  const good = [M('forward', 60), { t: 'servo', id: 99, deg: 0 }, askIf(99, 'temp', 'below', -5.5, [], [])]; assert(Q.validProg(good, esp)); assert(Q.validProg(good, e30));
+  for (const [why, b] of [['speed 101', M('forward', 101)], ['speed text', M('forward', '5')], ['way', M('up', 5)], ['side', M('stop', 5, 'C')], ['angle', { t: 'servo', id: 1, deg: 181 }], ['no id', { t: 'servo', deg: 5 }], ['id text', { t: 'servo', id: '1', deg: 5 }], ['reading', askIf(1, 'constructor', 'above', 1)], ['compare', askIf(1, 'temp', 'high', 1)], ['number', askIf(1, 'temp', 'above', NaN)], ['no branch', { t: 'if', id: 1, read: 'temp', is: 'above', v: 1, yes: [] }]]) assert(!Q.validProg([b], esp), 'accepted: ' + why);
+  for (const b of good) { s = blk([b]); assert.deepStrictEqual(s.run(30), [], 'a part that is gone must not stop the board'); assert(X.hookup(s.circuit, s.parts[0], b).problem); }
+  assert.deepStrictEqual(Q.progLines([...good, askIf(5, 'fix', 'above', 0, [M('stop', 5)], [])], '', id => 'P' + id), ['Motor A of P1: forward at 60% speed', 'Turn P99 to 0°', 'If the temperature reading of P99 is below -5.5 °C:', 'If the position found reading of P5 is yes:', '› Motor A of P1: stop']);
+}
+console.log('2.9 ok');
