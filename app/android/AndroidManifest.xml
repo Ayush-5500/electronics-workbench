@@ -9,5 +9,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <provider android:name=".FileProviderLite" android:authorities="app.workbench.files" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

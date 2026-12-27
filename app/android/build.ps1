@@ -5,7 +5,7 @@ param([int]$VersionCode = 1, [string]$VersionName = "1.0",
   [string]$Sdk = "$env:USERPROFILE\Android\Sdk", [string]$Jdk = "C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot\bin")
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
-$bt = "$Sdk\build-tools\36.0.0"; $jar = "$Sdk\platforms\android-34\android.jar"; $b = "$env:TEMP\workbench-build-$(Get-Date -Format yyyyMMdd-HHmmss)" # a new folder every time, Windows clears old ones
+$bt = "$Sdk\build-tools\36.0.0"; $jar = "$Sdk\platforms\android-34\android.jar"; $b = "$env:TEMP\workbench-build-$(Get-Date -Format yyyyMMdd-HHmmss)" # a new folder every time, removed at the end
 New-Item -ItemType Directory -Force "$b\classes", "$b\dex", "$b\assets" | Out-Null
 Copy-Item ..\dist\workbench.html "$b\assets\index.html" -ErrorAction Stop
 & "$bt\aapt2.exe" compile --dir res -o "$b\res.zip"; if ($LASTEXITCODE) { throw "aapt2 compile" }
@@ -22,4 +22,5 @@ $z = [System.IO.Compression.ZipFile]::Open("$b\base.apk", "Update")
 $out = "$PSScriptRoot\..\dist\Workbench_v$VersionName.apk"
 & "$Jdk\java.exe" -jar "$bt\lib\apksigner.jar" sign --ks "$Private\workbench.jks" --ks-key-alias workbench --ks-pass "file:$Private\password.txt" --min-sdk-version 26 --v1-signing-enabled true --v2-signing-enabled true --v4-signing-enabled false --out $out "$b\aligned.apk"; if ($LASTEXITCODE) { throw "apksigner" }
 & "$Jdk\java.exe" -jar "$bt\lib\apksigner.jar" verify --min-sdk-version 26 $out; if ($LASTEXITCODE) { throw "verify" }
+Remove-Item $b -Recurse -Force   # the work folder is not needed once the APK is signed
 Write-Host "Built $out"

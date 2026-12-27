@@ -149,3 +149,15 @@ assert.deepStrictEqual(S.turnPins({ shape: 'dip' }, ['e1', 'e2', 'f2', 'f1']), [
 assert.deepStrictEqual(S.turnPins({ shape: 'two' }, ['a1', 'a5']), ['a5', 'a1']);
 { const s = new fresh.Sim({ parts: [], wires: [] }, {}); s.rough = 2.9; assert(!s.shaky); s.rough = 3; assert(s.shaky); }
 console.log('2.5 ok');
+
+/* version 2.6: more than one breadboard */
+const N = fresh.netName;
+assert.deepStrictEqual(['a1', 'j40', 'a41', 'L+1', 'L+40', 'L+41', 'R-240'].map(N), ['A1', 'B40', 'A41', 'L+', 'L+', 'L+2', 'R-6']);
+assert.deepStrictEqual([S.holeXY('a1'), S.holeXY('a41')[0], S.rowOn(41), S.rowOn(80), S.boardOf(40), S.boardOf(41)], [[60, 20], 60, 1, 40, 1, 2]);
+assert.strictEqual(new Set(['a1', 'a41', 'a81', 'a121', 'a161', 'a201'].map(t => S.holeXY(t).join())).size, 6);
+assert.strictEqual(S.seatHoles(es, { c: 'b', r: 30 }), null, 'across the edge of board 1'); assert.strictEqual(S.seatHoles(es, { c: 'b', r: 235 }), null, 'off the last board');
+for (let b = 1; b <= S.MAX_BOARDS; b++) for (const y of [0, 100, 400, 800]) for (const sp of [es, us1]) { const seat = S.findSeat(sp, 170, y, new Set(), [], b), h = S.seatHoles(sp, seat); assert(h && h.every(t => S.boardOf(+t.slice(1)) === b), `board ${b} ${h}`); }
+s = make([['5V bench supply', ['L+1', 'L-1']], res('L+50', 'L-50', 1000)]); assert.deepStrictEqual(s.run(5), []); assert(Math.abs(s.volts('L+50') - s.volts('L-50')) < .01, 'rails of two boards must not be joined');
+s = make([['5V bench supply', ['L+1', 'L-1']], res('L+50', 'L-50', 1000)], [['L+40', 'L+41'], ['L-40', 'L-41']]); s.run(5); near(s.volts('L+50') - s.volts('L-50'), 5, .1, 'rails joined with wires');
+assert.deepStrictEqual(V.wireKinds(circ([], [['L-45', 'a50'], ['R+90', 'a90']])), ['gnd', 'v5']);
+console.log('2.6 ok');

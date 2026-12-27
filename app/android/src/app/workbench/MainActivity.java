@@ -1,6 +1,7 @@
 package app.workbench;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -18,7 +19,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.util.Base64;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import org.json.JSONObject;
@@ -104,6 +108,24 @@ public class MainActivity extends Activity {
 
     @JavascriptInterface public void restore() {
         runOnUiThread(() -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), OPEN));
+    }
+
+    /** The picture goes into this app's own cache, always under the same name, and only the app you choose may read it. */
+    @JavascriptInterface public void sharePicture(final String b64) {
+        File dir = new File(getCacheDir(), FileProviderLite.DIR), f = new File(dir, "workbench-circuit.png");
+        dir.mkdirs();
+        try (OutputStream out = new FileOutputStream(f)) { out.write(Base64.decode(b64, Base64.DEFAULT)); }
+        catch (Exception e) { Log.w("Workbench", "share picture", e); runOnUiThread(() -> say("The picture could not be made.")); return; }
+        Uri uri = Uri.parse("content://" + FileProviderLite.AUTHORITY + "/" + f.getName());
+        Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri(f.getName(), uri));
+        share(send);
+    }
+
+    @JavascriptInterface public void shareText(final String text) { share(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)); }
+
+    private void share(final Intent send) {
+        runOnUiThread(() -> { try { startActivity(Intent.createChooser(send, "Share circuit")); } catch (Exception e) { say("Sharing could not be opened."); } });
     }
 
     private void pick(Intent i, int code) {

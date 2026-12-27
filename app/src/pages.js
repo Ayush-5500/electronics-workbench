@@ -41,7 +41,7 @@ function listHTML() {
   if (!shown.length) return '<div class="card"><h3>No parts yet</h3><p class="dim">Add what you have in "Parts I own", or turn off "Only parts I own".</p></div>';
   return shown.map(([id, label]) => { const own = Object.keys(DB.owned).filter(k => catOf(ownKey(k)[0]) === id).length; return `<div class="row group" data-cat="${id}"><span class="badge" style="--c:${HUE[id]}">${ICON[id]}</span><span><b>${label}</b><small>${PARTS.filter(d => d.cat === id).length} parts${own ? ' · you own ' + own : ''}</small></span><em>›</em></div>`; }).join('');
 }
-const partsHTML = () => `<div><h1>Parts</h1><div class="sub">${PARTS.length} parts · sorted into groups for you</div></div><div class="seg card"><button data-tab="all" class="${tab === 'all' ? 'on' : ''}">All parts</button><button data-tab="own" class="${tab === 'own' ? 'on' : ''}">Parts I own</button><button data-tab="want" class="${tab === 'want' ? 'on' : ''}">Parts I want</button></div><input id="q" placeholder="Search: servo, 74HC00, BMP280 …" value="${esc(query)}" style="margin-bottom:10px">${tab === 'all' ? `<div class="row" data-set="ownonly"><span>${svgIcon('project')}</span><span class="grow"><b>Only parts I own</b></span><em>${DB.ownonly ? 'On' : 'Off'}</em></div>` : ''}<div id="list">${listHTML()}</div>${tab !== 'all' ? '<button class="primary" data-newown style="position:fixed;right:20px;bottom:98px;width:58px;height:58px;border-radius:29px;font-size:30px">+</button>' : ''}`;
+const partsHTML = () => `<div><h1>Parts</h1><div class="sub">${PARTS.length} parts · sorted into groups for you</div></div><div class="seg card"><button data-tab="all" class="${tab === 'all' ? 'on' : ''}">All parts</button><button data-tab="own" class="${tab === 'own' ? 'on' : ''}">Parts I own</button><button data-tab="want" class="${tab === 'want' ? 'on' : ''}">Parts I want</button></div><input id="q" placeholder="Search: servo, 74HC00, BMP280 …" value="${esc(query)}" style="margin-bottom:10px">${tab === 'all' ? `<div class="row" data-set="ownonly"><span>${svgIcon('project')}</span><span class="grow"><b>Only parts I own</b></span><em>${DB.ownonly ? 'On' : 'Off'}</em></div><div class="row"><span>${svgIcon('project')}</span><span class="grow"><b>Breadboards on the bench</b><small>Up to ${MAX_BOARDS}, joined with wires</small></span><em><button data-board="-1" aria-label="One breadboard less">−</button> ${boards()} <button data-board="1" aria-label="One more breadboard">+</button></em></div>` : ''}<div id="list">${listHTML()}</div>${tab !== 'all' ? '<button class="primary" data-newown style="position:fixed;right:20px;bottom:98px;width:58px;height:58px;border-radius:29px;font-size:30px">+</button>' : ''}`;
 function partSheet(name) {
   const d = BYID[name];
   if (!d) return sheet(`<h3>${esc(name)}</h3><p class="dim">Your own part. It is kept in your list but cannot be simulated.</p><div class="bar"><button class="primary" data-owns="${esc(name)}">Add one more</button><button data-close>Close</button></div>`);
@@ -92,7 +92,7 @@ function projectsHTML() {
   folderOpen = null;
   const mine = DB.saved.find(c => c.name === DB.cur.origin);
   return `<div class="head"><div><h1>Projects</h1><div class="sub">Your circuits and ready-made starters</div></div><button class="primary plus" data-blank aria-label="New project">+</button></div>
-  <div class="card"><h3>On the bench: ${esc(DB.cur.name)}</h3><p class="dim">${saveState()}${mine?.savedAt ? ' · last saved ' + when(mine.savedAt) : ''}</p><div class="bar"><button class="primary" data-save>Save</button><button data-build>Build it for real</button></div></div>
+  <div class="card"><h3>On the bench: ${esc(DB.cur.name)}</h3><p class="dim">${saveState()}${mine?.savedAt ? ' · last saved ' + when(mine.savedAt) : ''}</p><div class="bar"><button class="primary" data-save>Save</button><button data-build>Build it for real</button><button data-share>Share</button></div></div>
   <input id="prq" placeholder="Search your projects" value="${esc(projQuery)}" style="margin-bottom:10px"><div id="plist">${projectList()}</div>`;
 }
 function projectList() {
@@ -117,11 +117,11 @@ const toolsHTML = () => arranging !== null ? arrangeHTML() : `<div><h1>Tools</h1
   ${toolSet('Calculators', toolRow('ohm', 'ohm', "Ohm's law", 'Voltage, current, resistance') + toolRow('battery', 'battery', 'Battery life', 'How long will it run?') + toolRow('helper', 'helper', 'Missing part helper', 'Make a value from resistors you own'))}
   ${toolSet('Parts', toolRow('pins', 'boards', 'Pin maps', 'Look up the pins of any part') + toolRow('arrange', 'arrange', 'Arrange parts menu', 'Put the groups and parts in your order') + toolRow('colours', 'colours', 'Wire colours', 'What each colour means'))}
   ${toolSet('Backup', toolRow('backup', 'backup', 'Back up to a file', 'Your circuits and parts') + toolRow('restore', 'restore', 'Restore from a file', 'Bring a backup back') + switchRow('noauto', 'auto', 'Automatic backup', 'Kept in Download/Workbench. Back up to a file is safer'))}
-  ${toolSet('Settings', `<div class="row" data-warn><span>${svgIcon('warn')}</span><span><b>Burn warnings</b><small>Warn before power on</small></span><em>${DB.warn ? 'On' : 'Off'}</em></div><div class="row" data-glass><span>${svgIcon('glass')}</span><span><b>Glass blur</b><small>Turn off if the phone feels slow</small></span><em>${DB.noglass ? 'Off' : 'On'}</em></div>` + switchRow('noshaky', 'info', 'Unsettled warnings', 'Say when readings may be wrong') + `<div class="row" data-speed><span>${svgIcon('ohm')}</span><span><b>Simulation speed</b><small>Slow it down to watch what happens</small></span><em>${simSpeed()}×</em></div>` + switchRow('plainwires', 'colours', 'Automatic wire colours', 'Off: wires are grey until you colour them') + switchRow('nosnap', 'boards', 'Plug boards into holes', 'Off: they stay where you drop them') + switchRow('nomotion', 'move', 'Animations', 'Opening, page slides and bounce') + switchRow('notimer', 'bin', 'Delete question closes itself', 'Off: it waits for your answer'))}`;
+  ${toolSet('Settings', `<div class="row" data-warn><span>${svgIcon('warn')}</span><span><b>Burn warnings</b><small>Warn before power on</small></span><em>${DB.warn ? 'On' : 'Off'}</em></div><div class="row" data-glass><span>${svgIcon('glass')}</span><span><b>Glass blur</b><small>Turn off if the phone feels slow</small></span><em>${DB.noglass ? 'Off' : 'On'}</em></div>` + switchRow('noshaky', 'info', 'Unsettled warnings', 'Say when readings may be wrong') + `<div class="row" data-speed><span>${svgIcon('ohm')}</span><span><b>Simulation speed</b><small>Slow it down to watch what happens</small></span><em>${simSpeed()}×</em></div>` + switchRow('plainwires', 'colours', 'Automatic wire colours', 'Off: wires are grey until you colour them') + switchRow('nosnap', 'boards', 'Plug boards into holes', 'Off: they stay where you drop them') + switchRow('nomotion', 'move', 'Animations', 'Opening, page slides and bounce') + switchRow('notimer', 'bin', 'Delete question closes itself', 'Off: it waits for your answer') + switchRow('noask', 'bin', 'Ask before deleting', 'Off: projects and folders go at once and cannot be brought back') + `<div class="row" data-start><span>${svgIcon('project')}</span><span class="grow"><b>What opens at start</b><small>${startsWith()[1]}</small></span><em>›</em></div>`)}`;
 function drawScope() {
   const s = $('#scope'); if (!s) return; const d = trace, hi = Math.max(5, ...d), lo = Math.min(0, ...d), y = v => 108 - (v - lo) / (hi - lo) * 96;
   s.innerHTML = [0, .5, 1].map(k => L(0, 12 + k * 96, 320, 12 + k * 96, '#ffffff1f', 1) + T(2, 9 + k * 96, (hi - (hi - lo) * k).toFixed(1) + ' V', 9, '#9aa3ad', 'start')).join('') + (d.length > 1 ? `<path d="M${d.map((v, i) => (i * 320 / 399).toFixed(1) + ' ' + y(v).toFixed(1)).join('L')}" fill="none" stroke="#8fe3b0" stroke-width="2"/>` : T(160, 62, powered ? 'Use Meter on the bench to choose a point' : 'Power the bench and use Meter', 11, '#9aa3ad'));
-  $('#sname').textContent = probe ? (probe[0] === 'm' ? 'at a module pin' : 'at ' + probe) : '';
+  $('#sname').textContent = probe ? (probe[0] === 'm' ? 'at a module pin' : 'at ' + holeName(probe)) : '';
 }
 // all series and parallel pairs and triples of what you have
 function combos(vals, target, have) {
@@ -202,7 +202,7 @@ function loadCircuit(c) { snap(); DB.cur = clone(c); DB.cur.base = content(DB.cu
 function useGuide(step) { const all = buildSteps(); if (!all.length) return toast('Put something on the bench first.'); guide = Math.min(all.length - 1, Math.max(0, step)); highlight = all[guide].pins; powered = false; sim = null; sel = mode = null; page = 'bench'; movePill(0); render(); }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-arrange],[data-part],[data-cat],[data-load],[data-starter],[data-folder],[data-tool],[data-warn],[data-glass],[data-set],[data-speed],[data-pickown],[data-rename],[data-unprobe]'); if (!t) return;
+  const t = e.target.closest('button,[data-arrange],[data-part],[data-cat],[data-load],[data-starter],[data-folder],[data-tool],[data-warn],[data-glass],[data-set],[data-start],[data-speed],[data-pickown],[data-rename],[data-unprobe]'); if (!t) return;
   const d = t.dataset;
   if (handlers[t.id]) return handlers[t.id]();
   if ('close' in d) return closeSheet();
@@ -258,6 +258,9 @@ document.addEventListener('click', e => {
   if ('tool' in d) return tool(d.tool);
   if ('warn' in d) { DB.warn = !DB.warn; store(); return render(); }
   if ('set' in d) { DB[d.set] = !DB[d.set]; store(); return render(); }
+  if ('board' in d) return setBoards(+d.board);
+  if ('share' in d) return shareSheet();
+  if ('start' in d) return startSheet();
   if ('speed' in d) { DB.speed = SPEEDS[(SPEEDS.indexOf(simSpeed()) + 1) % SPEEDS.length]; store(); return render(); }
   if ('turn' in d) return turnPart(partById(sel.part));
   if ('paint' in d) return paintSheet();

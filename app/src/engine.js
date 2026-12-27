@@ -1,15 +1,16 @@
 // Circuit engine: nodal analysis with Newton iteration and 1 ms time steps. No screen code.
 const VT = 0.02585;
-const netName = t => { const m = /^([a-j])(\d+)$/.exec(t); return m ? (m[1] < 'f' ? 'A' : 'B') + m[2] : t[0] === 'L' || t[0] === 'R' ? t.slice(0, 2) : t; };
+// rows 1 to 40 are the first breadboard, 41 to 80 the second, and so on. Each board has its own four rails.
+const netName = t => { const m = /^([a-j])(\d+)$/.exec(t); return m ? (m[1] < 'f' ? 'A' : 'B') + m[2] : t[0] === 'L' || t[0] === 'R' ? t.slice(0, 2) + (+t.slice(2) > 40 ? Math.ceil(+t.slice(2) / 40) : '') : t; };
 
 function solve(A, b) {
   const n = b.length;
   for (let c = 0; c < n; c++) {
-    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
-    for (let r = c + 1; r < n; r++) { const f = A[r][c] / A[c][c]; if (!f) continue; for (let k = c; k < n; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+    let p = c, top = Math.abs(A[c][c]); for (let r = c + 1; r < n; r++) { const a = Math.abs(A[r][c]); if (a > top) { top = a; p = r; } }
+    const pivot = A[p], bp = b[p]; if (p !== c) { A[p] = A[c]; A[c] = pivot; b[p] = b[c]; b[c] = bp; }
+    for (let r = c + 1; r < n; r++) { const row = A[r]; if (!row[c]) continue; const f = row[c] / pivot[c]; for (let k = c; k < n; k++) row[k] -= f * pivot[k]; b[r] -= f * bp; }
   }
-  for (let r = n - 1; r >= 0; r--) { for (let k = r + 1; k < n; k++) b[r] -= A[r][k] * b[k]; b[r] /= A[r][r]; }
+  for (let r = n - 1; r >= 0; r--) { const row = A[r]; let v = b[r]; for (let k = r + 1; k < n; k++) v -= row[k] * b[k]; b[r] = v / row[r]; }
   return b;
 }
 // keeps Newton from overshooting on an exponential junction
@@ -35,9 +36,10 @@ class Sim {
     this.ref = ref ?? null; this.unstable = false; this.rough = 0;
   }
   step() {
-    const N = this.v.length, prev = this.v; let x = Float64Array.from(prev), ok = false, A, b;
+    const N = this.v.length, prev = this.v; let x = Float64Array.from(prev), ok = false, b;
+    const A = this.rows ||= Array.from({ length: N }, () => new Float64Array(N));   // reused; the answers never live in it
     for (let it = 0; it < 100 && !ok; it++) {
-      A = Array.from({ length: N }, (_, i) => { const r = new Float64Array(N); r[i] = 1e-9; return r; }); b = new Float64Array(N);
+      for (let i = 0; i < N; i++) { A[i].fill(0); A[i][i] = 1e-9; } b = new Float64Array(N);
       if (this.ref !== null) A[this.ref][this.ref] += 1;
       let limited = false;
       const s = {

@@ -1,12 +1,12 @@
 // node tests/phone.js <picture folder>   The real APK on the virtual phone "wbtest" (port 5590), never on a real phone.
 const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path'), assert = require('assert');
-const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.5.apk'), OLDV = process.env.OLDV || '2.4', OLD = path.join(__dirname, `../../Workbench_v${OLDV}.apk`), out = process.argv[2];
+const ADB = process.env.USERPROFILE + '/Android/Sdk/platform-tools/adb.exe', PKG = 'app.workbench', APK = path.join(__dirname, '../dist/Workbench_v2.6.apk'), OLDV = process.env.OLDV || '2.5', OLD = path.join(__dirname, `../../Workbench_v${OLDV}.apk`), out = process.argv[2];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const adb = (...a) => execFileSync(ADB, ['-s', 'emulator-' + (process.env.PORT || 5590), ...a], { maxBuffer: 1e8 }), sh = c => { try { return adb('shell', c).toString().trim(); } catch (e) { return String(e.stdout || '').trim(); } };
 const shot = n => fs.writeFileSync(path.join(out, n + '.png'), adb('exec-out', 'screencap', '-p'));
 let ws, seq = 0; const waiting = {};
 const send = (method, params) => new Promise((ok, no) => { waiting[++seq] = m => m.error ? no(Error(m.error.message)) : ok(m.result); ws.send(JSON.stringify({ id: seq, method, params })); });
-const js = async e => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception.description); return r.result.value; };
+const js = async e => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception.description); return r.result.value; };
 async function connect() {
   for (let i = 0; i < 40; i++) try {
     adb('forward', 'tcp:' + (9335 + (process.env.PORT || 5590) - 5590), 'localabstract:webview_devtools_remote_' + sh('pidof ' + PKG).split(' ')[0]);
@@ -30,9 +30,9 @@ let bad = 0;
 const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONLY).test(n)) return; try { const r = await f(); console.log('ok   ' + n + (r ? ` (${r})` : '')); } catch (e) { bad++; console.log("FAIL " + n + ": " + e.message.split("\n").slice(0, process.env.ONLY ? 40 : 1).join("\n")); } };
 (async () => {
   assert(adb('emu', 'avd', 'name').toString().startsWith('wbtest'), 'port 5590 is not my virtual phone');
-  fs.mkdirSync(out, { recursive: true });
+  fs.mkdirSync(out, { recursive: true }); sh('settings put global hide_error_dialogs 1');   // a busy computer makes the virtual phone's own screens complain
   if (!process.env.ONLY || /installs over/.test(process.env.ONLY)) { sh('pm uninstall ' + PKG); adb('install', OLD); } sh('rm -rf /sdcard/Download/workbench* /sdcard/Download/Workbench'); adb('logcat', '-c'); let old; if (process.env.ONLY && !/installs over/.test(process.env.ONLY)) { sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); }
-  await ok('version 2.5 installs over the old version and keeps the work', async () => {
+  await ok('version 2.6 installs over the old version and keeps the work', async () => {
     sh(`am start -W -n ${PKG}/.MainActivity`); await connect(); await wait(800);
     old = await js(`DB.cur = starterState(STARTERS[0]); DB.cur.wires.push(['a20', 'a25']); DB.saved = [{ ...starterState(STARTERS[2]), name: 'My rover' }]; DB.owned = { 'HC-SR04 distance': 3, 'Carbon film resistor ¼W@1000': 8 }; store(); JSON.stringify([DB.cur, DB.saved, DB.owned])`);
     ws.close(); sh('am force-stop ' + PKG); adb('install', '-r', APK); sh(`am start -W -n ${PKG}/.MainActivity`); await connect();
@@ -83,6 +83,7 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
     await tapOn('[data-tab="all"]'); assert(await js('$("#list").textContent.includes("You Own 1")'));
   });
   await ok('projects and tools pages open; starter loads and runs', async () => {
+    await js("DB.cur.wires.push(['a20', 'a25']); changed(); 0"); // unsaved work, so the app has to ask
     await tapOn('#nav b:nth-of-type(3)'); shot('09-projects'); await tapOn('[data-starter="2"]'); await settle(); await tapOn('#gskip'); await settle(); await tapOn('[data-power]'); await wait(900); assert(await js('powered'), 'stopped'); shot('10-rover');
     await tapOn('[data-mode="meter"]'); await tapHole('e13'); await wait(600); const v = await js(`$('#meter strong').textContent`); assert(/^3\.[23]\d V$/.test(v), v); await tapOn('#nav b:nth-of-type(4)'); await wait(2000); shot('11-tools'); assert(await js(`document.querySelectorAll('#page [data-tool]').length === 8`)); return 'ESP32 pin sees ' + v;
   });
@@ -257,6 +258,45 @@ const ok = async (n, f) => { if (process.env.ONLY && !new RegExp(process.env.ONL
     await relaunch(); assert.deepStrictEqual(await js('[DB.noauto, DB.nomotion, DB.speed]'), [true, true, .5]);
     await js(`for (const k of ['noauto','noshaky','plainwires','nosnap','nomotion','notimer','speed']) delete DB[k]; DB.cur = starterState(STARTERS[0]); changed(); start(); 0`); await wait(1500); assert.strictEqual(await js("$('#pw').textContent"), 'Power On');
     await js("sim.step = function () { this.rough = 9; return []; }; 0"); await wait(700); assert.strictEqual(await js("$('#pw').textContent"), 'Readings May Be Wrong'); shot('58-unsettled'); await js('powered=false; sim=null; render(); 0');
+  });
+  await ok('2.6 opening: plays smoothly and leaves, a tap skips it, the switch turns it off', async () => {
+    const r = await js(`page='bench'; render(); intro(); new Promise(done => { const t0 = performance.now(); let last = t0, worst = 0, n = 0; const f = t => { n++; worst = Math.max(worst, t - last); last = t; document.querySelector('#intro') && t - t0 < 6000 ? requestAnimationFrame(f) : done([Math.round(t - t0), n, Math.round(worst)]); }; requestAnimationFrame(f); })`);
+    assert(r[0] > 2500 && r[0] < 4500, 'took ' + r[0]);
+    await js('intro(); 0'); await wait(500); await tapAt(200, 400); assert(await js("!document.querySelector('#intro')"), 'tap did not skip');
+    await js('intro(true); 0'); assert(await js("!!document.querySelector('#intro')")); await js('intro(); 0'); await wait(4200); assert(await js("!document.querySelector('#intro')"), 'held opening stayed');
+    await js('DB.nomotion = true; intro(); 0'); assert(await js("!document.querySelector('#intro')")); await js('delete DB.nomotion; 0');
+    return `${r[0]} ms, ${r[1]} frames, longest gap ${r[2]} ms`;
+  });
+  await ok('2.6 breadboards: add by touch, wire across, plug in, only an empty one goes', async () => {
+    await js("closeSheet(); DB.cur = newBoard(); undo = []; page='bench'; mode=sel=guide=null; changed(); render(); go('parts'); movePill(1); 0"); await settle();
+    await tapOn('[data-board="1"]'); await tapOn('[data-board="1"]'); assert.strictEqual(await js('DB.cur.boards'), 3); shot('60-boards-row');
+    await tapOn('#nav b:nth-of-type(1)'); await settle(); await tapOn('[data-fit]'); await tapOn('[data-mode="wire"]'); for (const h of ['L+38', 'L+42', 'L-38', 'L-42']) await tapHole(h); await tapOn('[data-cancel]');
+    assert.deepStrictEqual(await js('DB.cur.wires.slice(-2)'), [['L+38', 'L+42'], ['L-38', 'L-42']]);
+    await js("DB.cur.parts.push({id:DB.cur.seq++,part:'HC-SR04 distance',x:0,y:0,state:{}}); const q=DB.cur.parts.at(-1), [bx,by]=boardXY(2); plugIn(q, bx+100, by+210); changed(); render(); 0");
+    const h = await js('holesOf(DB.cur.parts.at(-1))'); assert(h.every(t => +t.slice(1) > 40 && +t.slice(1) <= 80), 'not on board 2 ' + h);
+    await js("DB.cur.wires.push(['L+45', 'a' + holesOf(DB.cur.parts.at(-1))[0].slice(1)], ['L-45', 'a' + holesOf(DB.cur.parts.at(-1))[3].slice(1)]); changed(); start(); 0"); await wait(900); assert(await js('live(DB.cur.parts.at(-1).id).on'), 'no power on board 2'); shot('61-boards'); await js('powered=false; sim=null; render(); 0');
+    await js('setBoards(-1); setBoards(-1); 0'); assert.strictEqual(await js('DB.cur.boards'), 2, 'a board in use must stay');
+    assert(await js('validDB(DB)')); await js("DB.saved=[]; save(); 0"); await settle(); await tapOn('#ok'); await settle(); await relaunch(); assert.deepStrictEqual(await js('[DB.cur.boards ?? 1, DB.saved[0].boards]'), [1, 2]);
+    await js('loadCircuit(DB.saved[0]); 0'); await settle(); assert.deepStrictEqual(await js('[boards(), dirty()]'), [2, false]); return h.join(' ');
+  });
+  const chooser = async open => { for (let i = 0; i < 20; i++) { if (/chooser|resolver/i.test(sh('dumpsys activity activities | grep -m3 topResumedActivity')) === open) return wait(1000); if (!open) sh('input keyevent 4'); await wait(1500); } throw Error('share screen ' + (open ? 'did not open' : 'did not close')); };
+  await ok('2.6 share opens the share screen with a real picture', async () => {
+    await tapOn('#nav b:nth-of-type(3)'); await settle(); await tapOn('[data-share]'); await settle(); await tapOn('#shpic'); await chooser(true); shot('62-share'); await chooser(false);
+    await tapOn('[data-share]'); await settle(); await tapOn('#shtext'); await chooser(true); await chooser(false);
+    // the largest circuit must still give a picture
+    return await js("(async()=>{const keep=DB.cur;DB.cur=blank();wireCache=null;DB.cur.boards=6;for(let i=0;i<120;i++)DB.cur.parts.push({id:i,part:'Carbon film resistor ¼W',pins:['a'+(1+i*2),'b'+(1+(i*2+7)%240)],state:{value:1000}});for(let i=0;i<200;i++)DB.cur.wires.push(['c'+(1+i),'h'+(1+(i*13)%240)]);const u=await sharePicture(),im=new Image();im.src=u;await im.decode();DB.cur=keep;wireCache=null;if(im.width<800)throw Error('picture '+im.width);return im.width+'x'+im.height+', '+Math.round(u.length/1365)+' KB'})()");
+  });
+  await ok('2.6 settings: ask before deleting, what opens at start', async () => {
+    await js("DB.saved=[{...starterState(STARTERS[0]),name:'One',savedAt:1},{...starterState(STARTERS[1]),name:'Two',savedAt:2}]; store(); page='bench'; render(); go('tools'); movePill(3); 0"); await settle();
+    await js("$('[data-set=\"noask\"]').scrollIntoView({block:'center'}); 0"); await tapOn('[data-set="noask"]'); shot('63-settings'); assert.strictEqual(await js("let gone=0; confirmDelete('x', () => gone++); [gone, !!$('#sheet')].join()"), '1,false'); await js('delete DB.noask; store(); 0');
+    const pick = async id => { await js("page==='tools'||(go('tools'),movePill(3)); 0"); await settle(); await js("$('[data-start]').scrollIntoView({block:'center'}); 0"); await tapOn('[data-start]'); await tapOn('#st' + id); await settle(); };
+    await pick('last'); await relaunch(); assert.deepStrictEqual(await js('[page, DB.cur.name, dirty()]'), ['bench', 'Two', false]);
+    await pick('projects'); await relaunch(); assert.deepStrictEqual(await js('[page, DB.cur.parts.length]'), ['projects', 1]); shot('64-starts-projects');
+    await pick('left'); await js("DB.cur.wires.push(['a20','a25']); changed(); 0"); await relaunch(); assert.deepStrictEqual(await js('[page, DB.cur.wires.length, dirty()]'), ['bench', 3, true]);
+    await pick('new'); await relaunch(); assert.deepStrictEqual(await js('[page, DB.cur.wires.length]'), ['bench', 2]);
+  });
+  await ok('2.6 the 555 blinks at real speed', async () => {
+    await js('loadCircuit(starterState(STARTERS[4])); start(); 0'); await wait(1500); const r = await js('new Promise(d=>{const a=performance.now(),b=sim.t;setTimeout(()=>d((sim.t-b)*1000/(performance.now()-a)),8000)})'); await js('powered=false; sim=null; render(); 0'); assert(r > .93 && r < 1.07, 'ran at ' + r); return (r * 100).toFixed(0) + '% of real speed';
   });
   await ok('no errors in the log', async () => { const log = sh(`logcat -d -s chromium:E AndroidRuntime:E Workbench:* "*:S"`); const lines = log.split('\n').filter(l => /Uncaught|FATAL|Workbench/.test(l)); assert(!lines.length, lines[0]); });
   console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
