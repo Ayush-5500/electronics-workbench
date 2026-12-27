@@ -33,7 +33,7 @@ function pinKind(part, k) {
   if (/^(SDA|SCL)$/.test(name)) return ['i2c'];
   if (/^(MOSI|MISO|SCK|SCLK|SDI|SDO|CS)$/.test(name)) return ['spi'];
   if (/^(TXD?|RXD?)$/.test(name)) return ['uart'];
-  if (name === 'AOUT' || name === 'wiper' || (d.kind === 'mcu' && /^(A\d+|VP|VN)$/.test(name))) return ['analog'];
+  if (name === 'AOUT' || name === 'AO' || name === 'wiper' || (d.kind === 'mcu' && /^(A\d+|VP|VN)$/.test(name))) return ['analog'];
   return ['sig'];
 }
 

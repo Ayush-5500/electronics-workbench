@@ -88,3 +88,7 @@ svg text{font-family:system-ui,sans-serif;pointer-events:none}
 #intro b{position:absolute;left:0;right:0;top:calc(46% + 158px);text-align:center;font-weight:300;font-size:19px;letter-spacing:.5em;text-indent:.5em;color:#dfe6ee;white-space:nowrap}#intro b span{display:inline-block;text-indent:0;opacity:0}
 .paints{display:grid;grid-template-columns:1fr 1fr;gap:8px}.paint{display:flex;align-items:center;gap:10px}
 .nomotion #sheet,.nomotion #shade,.nomotion #toast{animation:none}.nomotion .sheet-out,.nomotion .shade-out{display:none}
+#lesson{position:absolute;left:10px;right:10px;top:76px;padding:10px 14px;border-radius:20px;font-size:14px;line-height:1.35}#lesson .bar{margin:6px 0 0}#lesson button{min-height:36px;padding:4px 14px}
+.blk{border:1px solid var(--edge);border-left:4px solid #8a9099;border-radius:14px;padding:8px;margin-bottom:8px;background:#ffffff0a;display:flex;flex-wrap:wrap;align-items:center;gap:6px}.blk.set{border-left-color:#8fe3b0}.blk.repeat{border-left-color:#f0c889}.blk.if{border-left-color:#8fb8d6}
+.blk .say{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.blk select,.blk input{width:auto;min-width:58px;padding:6px 6px}.blk input{width:76px}.ops{display:flex;gap:3px;margin-left:auto}.ops button{min-width:38px;padding:6px 4px}.ops button:disabled{opacity:.3}
+.blk .blks{margin:2px 0 0 4px;flex:1 0 100%}.blk .else{flex:1 0 100%;margin-left:4px}#blesson{margin:6px 0}

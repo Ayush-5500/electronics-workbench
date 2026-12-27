@@ -1,6 +1,6 @@
 const assert = require('assert');
 global.VT = .02585;
-Object.assign(global, require('./engine.js'), require('./models.js'));
+Object.assign(global, require('./engine.js'), require('./program.js'), require('./models.js'));
 const P = require('./parts.js');
 const fs = require('fs');
 new Function('add', 'words', fs.readFileSync(__dirname + '/chips.js', 'utf8'))(
@@ -161,3 +161,67 @@ s = make([['5V bench supply', ['L+1', 'L-1']], res('L+50', 'L-50', 1000)]); asse
 s = make([['5V bench supply', ['L+1', 'L-1']], res('L+50', 'L-50', 1000)], [['L+40', 'L+41'], ['L-40', 'L-41']]); s.run(5); near(s.volts('L+50') - s.volts('L-50'), 5, .1, 'rails joined with wires');
 assert.deepStrictEqual(V.wireKinds(circ([], [['L-45', 'a50'], ['R+90', 'a90']])), ['gnd', 'v5']);
 console.log('2.6 ok');
+
+/* ---- 2.7: pin orders that were checked against a datasheet or a photo ---- */
+const ORDER = {
+  'HC-SR04 distance': 'VCC Trig Echo GND', 'MPU-6050 motion': 'VCC GND SCL SDA XDA XCL AD0 INT', 'BMP280 pressure': 'VCC GND SCL SDA CSB SDO', 'DHT22 temperature and humidity': 'VCC DATA NC GND',
+  'DS18B20 temperature': 'GND DATA VCC', 'TMP36 temperature module': 'VCC OUT GND', 'LM35 temperature module': 'VCC OUT GND', 'Sound sensor KY-038': 'AO G + DO', 'NEO-6M GPS': 'VCC RX TX GND', '1.3" OLED SH1106': 'GND VCC SCL SDA', 'SG90 servo': 'GND VCC SIG',
+  'ESP32 DevKit 38-pin': 'GND 23 22 TX RX 21 GND 19 18 5 17 16 4 0 2 15 D1 D0 CLK 3V3 EN VP VN 34 35 32 33 25 26 27 14 12 GND 13 D2 D3 CMD 5V', 'L298N motor driver': 'OUT1 OUT2 OUT3 OUT4 12V GND 5V ENA IN1 IN2 IN3 IN4 ENB', '2N2222': 'E B C',
+};
+for (const n in ORDER) { const l = ART.layout(BYID[n]); assert.strictEqual([...l.top, ...l.bottom].join(' '), ORDER[n], n); assert(l.src, n + ' has no source'); }
+const holesFor = n => { const d = BYID[n], h = S.seatHoles(S.seatSpec(d, ART.layout(d)), { c: 'a', r: 1 }); return Object.fromEntries(d.pins.map((x, k) => [x, h[k]])); };
+assert.deepStrictEqual(holesFor('Sound sensor KY-038'), { VCC: 'a3', GND: 'a2', AO: 'a1', DO: 'a4' }); assert.deepStrictEqual(holesFor('DS18B20 temperature'), { VCC: 'a3', GND: 'a1', DATA: 'a2' });
+for (const [x, hi] of [[20, false], [80, true]]) { s = make([sup, ['LDR light module', ['P', 'N', 'ao', 'do'], { x }]]); assert.deepStrictEqual(s.run(5), []); s.ref = s.node('N'); near(s.volts('ao'), 5 * x / 100, .1, 'AO'); near(s.volts('do'), hi ? 5 : 0, .1, 'DO'); }
+
+/* ---- 2.7: block programs ---- */
+const Q = require('./program.js'), blk = (prog, at = {}, more = [], wires = []) => make([['ESP32 DevKit 38-pin', esp.pins.map(x => x === 'GND' ? 'N' : at[x] || 'e' + x), { prog }], ...more], wires);
+const set = (pin, v) => ({ t: 'set', pin, v }), pause = ms => ({ t: 'wait', ms }), when = (pin, is, yes, no = [], x = {}) => ({ t: 'if', pin, is, yes, no, ...x });
+const wave = (sim, pin, ms) => { let t = ''; for (let i = 0; i < ms; i++) { const b = sim.step(); assert.deepStrictEqual(b, []); t += sim.volts(pin) > 1.65 ? 1 : 0; } return t; };
+s = blk([set('23', 1), pause(5), set('23', 0), pause(3)]); let seen = wave(s, 'e23', 40); assert(/^0(1{6}0{4})+/.test(seen), 'blink ' + seen);   // each set takes 1 ms, then the wait
+s = blk([{ t: 'repeat', n: 3, do: [set('23', 1), set('23', 0)] }, pause(20)]); assert.strictEqual(wave(s, 'e23', 25).split('01').length - 1, 3, 'repeat 3');
+s = blk([{ t: 'repeat', n: 2, do: [{ t: 'repeat', n: 2, do: [set('23', 1), set('23', 0)] }, pause(3)] }, pause(30)]); assert.strictEqual(wave(s, 'e23', 40).split('01').length - 1, 4, 'repeat in repeat');
+for (const [other, lit] of [['e3V3', true], ['N', false]]) { s = blk([when('4', 'high', [set('23', 1)], [set('23', 0)])], {}, [], [['e4', other]]); s.run(20); assert.strictEqual(s.volts('e23') > 3, lit, 'if ' + other); }
+s = blk([when('34', 'above', [set('23', 1)], [set('23', 0)], { v: 2000 })], { 34: 'mid' }, [['Carbon film resistor ¼W', ['e3V3', 'mid'], { value: 1000 }], ['Carbon film resistor ¼W', ['mid', 'N'], { value: 2200 }]]); s.run(20); assert(s.volts('e23') > 3, 'above');
+// a button to GND reads right only with the pull-up
+for (const up of [true, undefined]) for (const on of [false, true]) { s = blk([when('4', 'low', [set('23', 1)], [set('23', 0)], up ? { up } : {})], {}, [['Push button 6mm', ['e4', 'N'], { on }]]); s.run(20); assert.strictEqual(s.volts('e23') > 3, on || !up, `pull-up ${up} pressed ${on}`); }
+// nothing to do, or loops with nothing in them, must not hang the app
+for (const p of [[{ t: 'repeat', n: 999, do: [{ t: 'repeat', n: 999, do: [] }] }], [set('23', 1)], [when('4', 'low', [], [])]]) { s = blk(p); const t0 = Date.now(); s.run(300); assert(Date.now() - t0 < 2000, 'slow'); }
+s = blk([set('23', 1)], {}, [], [['e23', 'N']]); assert(/Pin 23 is giving/.test(s.run(20)[0].why), 'a program can overload a pin too');
+s = blk([set('23', 1), pause(1000)]); s.run(5); s.parts[0].state.prog = [set('22', 1)]; s.run(5); assert(s.volts('e22') > 3 && s.volts('e23') < 1.65, 'a changed program starts again');
+delete s.parts[0].state.prog; s.run(3); assert(s.volts('e22') < .1, 'no program, no output');
+const deep = n => n ? [{ t: 'repeat', n: 2, do: deep(n - 1) }] : [], e30 = BYID['ESP32 DevKit 30-pin'];
+assert(Q.validProg([set('23', 1), pause(500), when('VP', 'above', [], [], { v: 5 }), ...deep(3)], esp)); assert(Q.validProg([set('23', 1)], e30));
+for (const [why, p, d = esp] of [['not a list', {}], ['input only pin', [set('34', 1)]], ['flash pin', [set('CMD', 1)]], ['not on this board', [set('0', 1)], e30], ['other board', [], BYID['Arduino Uno R3']], ['no pull-up there', [when('34', 'low', [], [], { up: true })]], ['wait 0', [pause(0)]], ['wait text', [pause('5')]], ['wait NaN', [pause(NaN)]], ['no branch', [{ t: 'if', pin: '4', is: 'low', yes: [] }]], ['not analog', [when('23', 'above', [], [], { v: 5 })]], ['unknown', [{ t: 'x' }]], ['empty', [null]], ['too deep', deep(4)], ['too many', Array.from({ length: 101 }, () => pause(5))]]) assert(!Q.validProg(p, d), 'accepted: ' + why);
+assert.deepStrictEqual(Q.progLines([{ t: 'repeat', n: 2, do: [set('23', 1)] }, when('4', 'low', [pause(5)], [set('23', 0)], { up: true })]), ['Repeat 2 times:', '› Set pin 23 high', 'If pin 4 is low (pull-up on):', '› Wait 5 ms', 'Otherwise:', '› Set pin 23 low']);
+
+/* ---- 2.7: every lesson can be finished as written, one step at a time ---- */
+Object.assign(global, V, Q, { BYID });
+const { LESSONS, lessonView, lessonStep } = require('./lessons.js'), R1 = 'Carbon film resistor ¼W';
+const put = (name, a, b, state = {}) => c => c.parts.push({ id: c.parts.length, def: BYID[name], pins: [a, b], state }), wire = (a, b) => c => c.wires.push([a, b]), prog = p => c => { c.parts.find(x => x.def === esp).state.prog = p; };
+const on = c => { c.on = true; }, press = c => { c.parts.find(p => p.def.name === 'Push button 6mm').state.on = true; };
+const readIt = when('4', 'low', [set('23', 1)], [set('23', 0)], { up: true });
+const WALK = [
+  [put(R1, 'b7', 'b3'), c => { c.parts.at(-1).state.value = 330; }, put('Red LED 5mm', 'd7', 'd8'), wire('L+3', 'a3'), wire('L-8', 'a8'), on],
+  [put('Push button 6mm', 'c5', 'c10'), wire('L+5', 'a5'), on, press],
+  [put(R1, 'b5', 'b10'), put(R1, 'd10', 'd15'), wire('L+5', 'a5'), wire('a15', 'L-15'), c => { on(c); c.probe = 'a10'; }],
+  [wire('j2', 'a22'), wire('a14', 'a27'), prog([set('23', 1)]), prog([set('23', 1), pause(500), set('23', 0), pause(500)]), on],
+  [put('Push button 6mm', 'b30', 'b33'), wire('j13', 'a30'), wire('a33', 'b27'), prog([{ ...readIt, yes: [], no: [] }]), prog([readIt]), on, press],
+];
+LESSONS.forEach((l, i) => {
+  // the same reading of a starter as the app: loose supplies become pins of their own, seated boards their holes
+  const pinsFor = ([name, at], id) => { const d = BYID[name]; return d.shape !== 'mod' ? [...at] : at[2] ? S.seatHoles(S.seatSpec(d, ART.layout(d)), at[2]) : d.pins.map((_, k) => `m${id}.${k}`); };
+  const c = { parts: l.start.parts.map((p, id) => ({ id, def: BYID[p[0]], pins: pinsFor(p, id), state: { ...p[2] } })), wires: l.start.wires.map(w => w.map(t => /^\d+\./.test(t) ? 'm' + t : t)) };
+  const me = { i, done: {}, seen: {} }; assert.strictEqual(WALK[i].length, l.steps.length, l.name);
+  const look = () => {
+    if (!c.on) return lessonStep(me, lessonView(c, { seen: me.seen }));
+    const sim = new Sim({ parts: c.parts.map(p => ({ ...p, model: p.def.kind, used: p.pins.map(() => true) })), wires: c.wires }, MODELS); let step;
+    for (let n = 0; n < 1200; n++) { assert.deepStrictEqual(sim.step(), [], l.name); if (n % 90 === 89) step = lessonStep(me, lessonView(c, { powered: true, live: id => sim.info[sim.parts.findIndex(p => p.id === id)], probe: c.probe, volts: t => sim.volts(t), seen: me.seen })); }
+    return step;
+  };
+  l.steps.forEach((st, k) => {
+    assert.strictEqual(look(), k, `${l.name}: step ${k + 1} should be waiting`); WALK[i][k](c); assert.strictEqual(look(), k + 1, `${l.name}: step ${k + 1} was done but not seen`);
+    for (const t of st.at) assert(/^([a-j]|[LR][+-])([1-9]|[1-3]\d|40)$/.test(t), t); if (st.get) assert(BYID[st.get]);
+  });
+  const w = c.wires.pop(); if (i === 0) assert.strictEqual(look(), 4, 'taking the last wire out brings its step back'); c.wires.push(w);
+});
+console.log('2.7 ok');

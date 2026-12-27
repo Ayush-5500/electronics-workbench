@@ -161,9 +161,9 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onStop() { if (left) web.evaluateJavascript("intro(true)", null); super.onStop(); }
-    @Override protected void onStart() { super.onStart(); if (left) { left = false; web.evaluateJavascript("freshBench(); intro()", null); } }
 
     @Override protected void onPause() { web.onPause(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    // here and not in onStart: reopened within a second of Back, Android never stops the app, so onStart does not run
+    @Override protected void onResume() { super.onResume(); web.onResume(); if (left) { left = false; web.evaluateJavascript("freshBench(); intro()", null); } }
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 }

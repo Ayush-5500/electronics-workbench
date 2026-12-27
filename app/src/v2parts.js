@@ -15,6 +15,10 @@ pins('AD9833 signal generator', 'VCC GND SCLK SDATA FSYNC'); pins('AD9850 DDS mo
 pins('CD74HC4067 analog mux', 'VCC GND S0 S1 S2 S3 SIG EN'); pins('USBasp programmer', 'VCC GND MOSI MISO SCK RST');
 pins('PC817 opto board', 'VCC GND IN OUT'); pins('4-channel optocoupler', 'VCC GND IN1 OUT1 IN2 OUT2 IN3 OUT3 IN4 OUT4');
 pins('4-channel level shifter', 'VCC GND LV1 HV1 LV2 HV2 LV3 HV3 LV4 HV4'); pins('Zero-cross detector', 'VCC GND OUT AC');
+for (const n of ['LDR light module', 'Sound sensor KY-038']) {
+  pins(n, 'VCC GND AO DO'); BYID[n].p.out = { AO: 'a', DO: 'over' };
+  BYID[n].note = 'DO switches when the reading passes the level set with the small screw on the board. Here that level is the middle, and DO goes high above it. Some real boards go low instead.';
+}
 for (const d of PARTS) if (d.cat === 'boards' && d.pins.includes('P0')) d.note = 'Simplified. The P0, P1… pin names are placeholders, not the real names printed on this board.';
 }
 // shown first inside each group until you make your own order

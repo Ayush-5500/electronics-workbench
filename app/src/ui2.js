@@ -162,7 +162,7 @@ function freshBench() {
   ampPart = null; ohmPair = []; meterKind = 'V';
   const how = startsWith()[0], last = how === 'last' && (DB.saved.find(c => c.name === DB.cur.origin) || newest(DB.saved)[0]);
   if (last) { DB.cur = clone(last); DB.cur.origin = last.name; DB.cur.base = content(DB.cur); } else if (how !== 'left') DB.cur = newBoard();
-  DB.cur.uid = newId(); wireCache = null; undo = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = [];
+  DB.cur.uid = newId(); wireCache = null; undo = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = lesson = null; pending = highlight = [];
   arranging = null; folderOpen = null; cat = null; query = ''; page = how === 'projects' ? 'projects' : 'bench'; closeSheet(); movePill(TABS[page]); store(); render(); fit();
 }
 function newProject() { guard(() => loadCircuit(newBoard())); }
@@ -172,7 +172,7 @@ function confirmDelete(name, yes, note = '') {
   sheet(`<h3>Delete "${esc(name)}"?</h3><p>Are you sure you want to delete this? ${note}</p><div class="bar"><button class="danger" id="yes">Yes, delete</button><button data-close>Keep</button></div>${DB.notimer ? '' : '<div class="timer"><i></i></div><small>No answer in 3 seconds keeps it.</small>'}`, { yes: () => { closeSheet(); yes(); } });
   const mine = $('#sheet'); if (!DB.notimer) setTimeout(() => { if (mine.id === 'sheet') closeSheet(); }, 3000); // a closed sheet loses its id
 }
-function emptyBench() { DB.cur = blank(); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = null; pending = highlight = []; store(); render(); fit(); }
+function emptyBench() { DB.cur = blank(); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; trace = []; sel = mode = guide = lesson = null; pending = highlight = []; store(); render(); fit(); }
 function clearBench() {
   if (!DB.cur.parts.length && !DB.cur.wires.length) return toast('The board is already empty.');
   guard(() => { snap(); emptyBench(); toast('Cleared. Undo brings it back.'); });

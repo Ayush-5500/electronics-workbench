@@ -12,6 +12,8 @@ A virtual electronics workbench for Android. Place parts on a breadboard, wire t
 - Tap a hole to light up everything joined to it; wire colours are picked from what each wire connects, or choose your own.
 - Up to six breadboards on one bench, joined with wires.
 - Share a circuit as a picture with its parts and connections list, or the list as text.
+- Program an ESP32 on the bench with simple blocks: Set pin, Wait, Repeat and If.
+- Five guided lessons that check each step as you build.
 - Turn parts half way round on the board.
 - A warning when a circuit does not settle in the simulation, so its readings may be wrong.
 - Meter for voltage, current and resistance, and a short card on every part with the usual mistake.
@@ -27,7 +29,7 @@ Download the latest APK from [Releases](../../releases) and open it on your phon
 
 ## Please check before you wire
 
-The part pictures are drawn by hand in code. They and the pin orders are **not** all verified against datasheets, and many parts are simulated in a simplified way. Always compare with the printing on your real part.
+The part pictures are drawn by hand in code. Where a pin order was checked, the part page names the source. The rest are **not** all verified against datasheets, and many parts are simulated in a simplified way. Always compare with the printing on your real part.
 
 ## Build from source
 
@@ -37,7 +39,7 @@ Needs Node.js, a JDK and the Android SDK (no Gradle).
 cd app
 node build.js
 node src/test.js
-powershell -File android/build.ps1 -VersionCode 8 -VersionName 2.6 -Private <folder with your own workbench.jks and password.txt>
+powershell -File android/build.ps1 -VersionCode 9 -VersionName 2.7 -Private <folder with your own workbench.jks and password.txt>
 ```
 
-The source here is version 2.6.
+The source here is version 2.7.

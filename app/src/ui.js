@@ -9,7 +9,7 @@ const UNIT = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V' };
 const blank = () => ({ name: 'My circuit', parts: [], wires: [], seq: 1 });
 function starterState(st) {
   const S = blank(); S.name = st.name;
-  st.parts.forEach(([name, at, state = {}], id) => S.parts.push(BYID[name].shape === 'mod' ? { id, part: name, x: at[0], y: at[1], state: { ...state } } : { id, part: name, pins: [...at], state: { ...state } }));
+  st.parts.forEach(([name, at, state = {}], id) => S.parts.push(BYID[name].shape === 'mod' ? { id, part: name, x: at[0], y: at[1], ...(at[2] ? { seat: { ...at[2] } } : {}), state: { ...state } } : { id, part: name, pins: [...at], state: { ...state } }));
   const term = t => /^\d+\./.test(t) ? 'm' + t : t;
   S.wires = st.wires.map(w => w.map(term)); S.seq = S.parts.length; return S;
 }
@@ -20,7 +20,7 @@ const validTerm = (t, n) => { const m = /^(?:[a-j]|[LR][+-])([1-9]\d{0,2})$/.exe
 function validCircuit(c) {
   if (!c || typeof c.name !== 'string' || !Array.isArray(c.parts) || !Array.isArray(c.wires) || !Number.isInteger(c.seq)) return false;
   const n = c.boards ?? 1, ok = t => validTerm(t, n); if (!Number.isInteger(n) || n < 1 || n > MAX_BOARDS) return false;
-  return c.parts.every(p => { const d = p && BYID[p.part]; if (!d || !Number.isInteger(p.id) || !p.state || typeof p.state !== 'object') return false; return d.shape === 'mod' ? Number.isFinite(p.x) && Number.isFinite(p.y) && !(p.seat?.r > n * ROWS) : Array.isArray(p.pins) && p.pins.length === d.pins.length && p.pins.every(ok); })
+  return c.parts.every(p => { const d = p && BYID[p.part]; if (!d || !Number.isInteger(p.id) || !p.state || typeof p.state !== 'object' || (p.state.prog !== undefined && !validProg(p.state.prog, d))) return false; return d.shape === 'mod' ? Number.isFinite(p.x) && Number.isFinite(p.y) && !(p.seat?.r > n * ROWS) : Array.isArray(p.pins) && p.pins.length === d.pins.length && p.pins.every(ok); })
     && (c.colours === undefined || (!!c.colours && typeof c.colours === 'object' && Object.values(c.colours).every(x => /^#[0-9a-f]{6}$/.test(x))))
     && c.wires.every(w => Array.isArray(w) && w.length === 2 && w.every(ok));
 }
@@ -169,7 +169,9 @@ function check() {
   if (!c.parts.some(p => p.model === 'battery' || p.model === 'mcu' || p.model === 'solar')) out.push({ text: 'There is no power source. Add a supply or a battery.' });
 
   const test = new Sim({ parts: c.parts.map(p => ({ ...p, state: clone(p.state) })), wires: c.wires }, MODELS);
-  for (let i = 0; i < 300; i++) { const b = test.step(); if (b.length) { out.push({ burn: true, id: b[0].part.id, text: `${b[0].part.def.name}: ${b[0].why}` }); break; } }
+  // shortcut: a program is tried for its first 1.5 seconds only; what goes wrong later is caught while the power is on
+  const steps = c.parts.some(p => p.state.prog) ? 1500 : 300, t0 = Date.now();
+  for (let i = 0; i < steps && (i < 300 || Date.now() - t0 < 400); i++) { const b = test.step(); if (b.length) { out.push({ burn: true, id: b[0].part.id, text: `${b[0].part.def.name}: ${b[0].why}` }); break; } }
   if (test.shaky) out.push({ text: 'This circuit does not settle in the simulation, so its readings may be wrong.' });
   test.parts.forEach((p, k) => {
     const d = p.def, pins = p.pins;
@@ -242,7 +244,7 @@ function drawMod(p, d, info, k) {
   s += T(cx, b.two ? b.y + 20 : b.y + b.h - 10, SHORT(capWords(d.name)), 11);
   d.pins.forEach((n, i) => {
     const [x, y] = b.pin(i); s += C(x, y, 5, '#e3c56a') + C(x, y, 2, '#3a3020');
-    const st = p.state.pins?.[n]; const label = n + (st ? (st === 'high' ? ' ▲' : st === 'low' ? ' ▼' : ' ∿') : '');
+    const st = pinMark(p, n, info), label = n + st;
     s += b.two ? T(i < b.half ? x + 11 : x - 11, y + 3.5, label, 9, st ? '#8fe3b0' : '#dfe6ee', i < b.half ? 'start' : 'end') : T(x, y + 17, label, 9);
   });
   if (!b.two) {
@@ -265,8 +267,8 @@ function drawSeated(p, d, b, info) {
   const sp = specFor(p), [x, y0] = holeXY(p.seat.c + p.seat.r), mine = new Map(sp.at.map(([s, i], k) => [s + ':' + i, d.pins[k]]));
   let s = T(b.x + b.w / 2, b.y + 13, SHORT(capWords(d.name)).slice(0, b.two ? 30 : 20), b.two ? 10 : 8.5);
   sp.rows.forEach((row, side) => row.forEach((printed, i) => {
-    const px = x + side * sp.span * G, py = y0 + i * G, n = mine.get(side + ':' + i), st = n && p.state.pins?.[n], left = sp.span ? !side : !b.out;
-    s += C(px, py, 5, n ? '#e3c56a' : '#8a7c4a') + C(px, py, 2, '#3a3020') + T(left ? px + 9 : px - 9, py + 3, printed + (st ? (st === 'high' ? ' ▲' : st === 'low' ? ' ▼' : ' ∿') : ''), 8, st ? '#8fe3b0' : '#dfe6ee', left ? 'start' : 'end');
+    const px = x + side * sp.span * G, py = y0 + i * G, n = mine.get(side + ':' + i), st = pinMark(p, n, info), left = sp.span ? !side : !b.out;
+    s += C(px, py, 5, n ? '#e3c56a' : '#8a7c4a') + C(px, py, 2, '#3a3020') + T(left ? px + 9 : px - 9, py + 3, printed + st, 8, st ? '#8fe3b0' : '#dfe6ee', left ? 'start' : 'end');
   }));
   if (!sp.span) {
     const cx = b.out ? b.x + 34 : b.x + b.w - 34, cy = b.y + 18 + sp.n * G / 2, r = Math.min(19, sp.n * G / 4 - 1);
@@ -336,10 +338,11 @@ function drawLayer(box, list) {
   while (box.children.length > list.length) box.lastChild.remove(); was.length = list.length;
 }
 function drawLive() {
-  const g = $('#dyn'); if (!g) return;
+  const g = $('#dyn'); if (!g) return; lessonTick();
   const layers = drawItems(guide === null ? null : buildSteps().slice(0, guide + 1), sel?.wire);
   let top = sel?.part === undefined || !partById(sel.part) ? '' : pinsOf(partById(sel.part)).map(t => { const [x, y] = termXY(t); return C(x, y, 9, 'none', 'stroke="#19c46b" stroke-width="2.5"'); }).join('');
   top += [...pending, ...highlight].map(t => { const [x, y] = termXY(t); return C(x, y, 10, '#19c46b55', 'stroke="#19c46b" stroke-width="2.5"'); }).join('');
+  if (!pending.length) top += (lessonNow()?.at || []).map(t => { const [x, y] = holeXY(t); return C(x, y, 11, 'none', 'stroke="#ffd60a" stroke-width="3"'); }).join('');
   if (burnt !== null) { const p = partById(burnt); if (p) { const [x, y] = termXY(pinsOf(p)[0]); top += `<g class="smoke">${[0, .5, 1].map((dl, i) => `<circle cx="${x + i * 7}" cy="${y}" r="${9 + i * 2}" fill="#777" style="animation-delay:${dl}s"/>`).join('')}</g>`; } }
   const lit = sel?.term ?? (sel?.wire !== undefined ? DB.cur.wires[sel.wire]?.[0] : null);
   if (lit) { const n = litNet(lit); top = n.holes.map(h => { const [x, y] = holeXY(h); return R(x - 4.5, y - 4.5, 9, 9, 2.5, '#19c46b', 'opacity=".75"'); }).join('') + n.pins.map(q => { const [x, y] = termXY(q.t); return C(x, y, 8, 'none', 'stroke="#19c46b" stroke-width="2.5"'); }).join('') + top; }
@@ -370,6 +373,7 @@ const ico = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 function benchHTML() {
   return `<svg id="stage" xmlns="http://www.w3.org/2000/svg"><g>${boardsSVG()}</g><g id="dyn"><g></g><g></g><g></g><g></g></g></svg>
   <div id="top" class="blur"><span class="grow" data-rename><b>${esc(DB.cur.name)}</b><small class="${powered ? 'good' : ''}"><span id="pw">${powerText()}</span> · <span id="saved">${saveState()}</span></small></span><button data-save>Save</button><button data-check>Check</button><button class="primary" data-add>+ Part</button></div>
+  ${lesson && guide === null ? '<div id="lesson" class="blur"></div>' : ''}
   <div id="meter" class="blur" hidden><small>METER</small><strong></strong><small class="dim" data-unprobe>tap to remove</small></div>
   ${sel ? selCard() : hint() ? `<div id="hint" class="blur${mode === 'meter' ? ' meter' : ''}">${hint()}</div>` : ''}
   <div id="dock" class="blur"><button data-mode="wire" class="${mode === 'wire' ? 'on' : ''}">${ico('M5 19C5 9 19 15 19 5M3 19h4M17 5h4')}Wire</button><button data-mode="meter" class="${mode === 'meter' ? 'on' : ''}">${ico('M4 16a8 8 0 0 1 16 0M12 16l4-5M4 19h16')}Meter</button><button data-power class="${powered ? 'live' : ''}">${ico('M12 3v9M7 6.5a8 8 0 1 0 10 0')}Power</button><button data-clear>${ico('M4 20h16M6 16l8-11 5 4-6 7H9z')}Clear</button><button data-wipe>${ico('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13')}Delete</button><button data-undo>${ico('M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 12')}Undo</button><button data-fit>${ico('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')}Fit</button></div>`;
@@ -387,7 +391,8 @@ function selCard() {
   if (d.edit) body += `<div class="bar"><input data-value value="${esc(si(p.state.value ?? d.p[d.edit === 'volt' ? 'v' : d.edit === 'ohm' ? 'ohm' : d.edit === 'farad' ? 'f' : 'h'], '').replace(' ', ''))}" style="width:130px"><span>${UNIT[d.edit]}</span><small>type 4.7k, 100n …</small></div>`;
   if (d.slide) body += `<div class="bar"><span>${d.slide}</span><input type="range" class="grow" min="0" max="100" value="${p.state.x ?? 50}" data-x style="flex:1"></div>`;
   if (d.toggle) body += `<div class="bar"><button data-toggle class="${p.state.on ? 'on' : ''}">${d.toggle}: ${p.state.on ? 'on' : 'off'}</button></div>`;
-  if (d.kind === 'mcu') body += `<div class="bar"><select data-pin class="grow" style="flex:1">${d.pins.filter(x => !/^(GND|3V3|5V|VIN|VBUS)/.test(x)).map(x => `<option ${x === mode?.pin ? 'selected' : ''}>${x}</option>`).join('')}</select>${['high', 'low', 'blink', ''].map(v => `<button data-state="${v}">${v || 'free'}</button>`).join('')}</div><small>Simplified: the board does not run code. You set what each pin does.</small>`;
+  if (canProgram(d)) body += `<div class="bar"><button class="primary" data-prog="${p.id}">${p.state.prog ? `Program: ${progCount(p.state.prog)} blocks` : 'Make a program'}</button></div><small>Or set one pin by hand:</small>`;
+  if (d.kind === 'mcu') body += `<div class="bar"><select data-pin class="grow" style="flex:1">${d.pins.filter(x => !/^(GND|3V3|5V|VIN|VBUS)/.test(x)).map(x => `<option ${x === mode?.pin ? 'selected' : ''}>${x}</option>`).join('')}</select>${['high', 'low', 'blink', ''].map(v => `<button data-state="${v}">${v || 'free'}</button>`).join('')}</div><small>${canProgram(d) ? 'Simplified: it runs the blocks you put together here, not Arduino code. The program wins over pins set by hand.' : 'Simplified: the board does not run code. You set what each pin does.'}</small>`;
   return `<div id="hint" class="blur" style="display:block;white-space:normal;width:96%;max-height:45%;overflow:auto"><div class="bar" style="margin:0"><b class="grow">${esc(d.name)}</b><span id="cur" class="good"></span><button data-cancel>✕</button></div><small>${d.full ? 'Full circuit maths' : 'Simplified behaviour'}${d.check ? ' · check leg order on your part' : ''}${d.note ? ' · ' + esc(d.note) : ''}</small>${body}<div class="bar" style="margin-bottom:0"><button data-move>Move</button>${d.shape !== 'mod' || p.seat ? '<button data-turn>Turn</button>' : ''}<button data-info="${esc(d.name)}">Pins</button><button class="danger" data-del>Delete</button></div></div>`;
 }
 function place(term, x, y) {
@@ -492,9 +497,10 @@ function bounds(rows) {
   return { x0, y0, x1, y1 };
 }
 function fit() {
-  const { x0, y0, x1, y1 } = bounds(20);
-  const el = $('#stage'), W = el?.clientWidth || innerWidth, H = el?.clientHeight || innerHeight - 84, free = H - 74 - 76;
+  const { x0, y0, x1, y1: low } = bounds(20), bar = $('#lesson'), head = bar ? bar.offsetTop + bar.offsetHeight + 8 : 74;
+  const y1 = Math.max(low, ...(lesson ? LESSONS[lesson.i].steps.flatMap(s => s.at).map(t => holeXY(t)[1] + G) : []));
+  const el = $('#stage'), W = el?.clientWidth || innerWidth, H = el?.clientHeight || innerHeight - 84, free = H - head - (lesson ? 130 : 76);   // in a lesson no hole may hide behind the message above the buttons
   const k = Math.min(W / (x1 - x0 + 20), free / (y1 - y0));          // screen pixels per board unit
-  view = { x: (x0 + x1) / 2 - W / k / 2, y: y0 - 74 / k, w: W / k };
+  view = { x: (x0 + x1) / 2 - W / k / 2, y: y0 - head / k, w: W / k };
   setView();
 }

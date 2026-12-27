@@ -77,7 +77,7 @@ const D = {
   'DHT22 temperature and humidity': ['', 'VCC DATA NC GND', (t, b) => [120, 160, 200, 240].map(x => P(`M${x} 165v35`)).join('') + body(100, 10, 160, 160, 5, '#f1f0ea') + C(180, 24, 5, '#777') + Array.from({ length: 35 }, (_, i) => R(116 + i % 5 * 27, 40 + (i / 5 | 0) * 15, 19, 8, 2, '#8c8b85')).join('') + T(180, 160, 'DHT22 / AM2302', 12, '#333') + ['VCC', 'DATA', 'NC', 'GND'].map((l, i) => T(120 + i * 40, 214, l, 9)).join('')],
   'PIR motion sensor HC-SR501': ['', 'VCC OUT GND', (t, b) => board({ x: 60, w: 240, y: 10, h: 195, color: '#1d6b3c', bottom: b, parts: F.dome(180, 95, 72) + F.pot(72, 160) + F.pot(266, 160) })],
   'SG90 servo': ['', 'GND VCC SIG', () => P('M70 140C30 140 30 185 90 190', '#6b3f20', 4) + P('M70 146C40 148 40 180 90 182', '#d23b33', 4) + P('M70 152C52 154 52 172 90 174', '#e8791e', 4) + body(66, 70, 190, 95, 4, '#1f6fd1', 'opacity=".96"') + body(40, 88, 26, 18, 3, '#1f6fd1') + body(256, 88, 26, 18, 3, '#1f6fd1') + C(50, 97, 4, '#0b2547') + C(272, 97, 4, '#0b2547') + body(92, 46, 72, 28, 8, '#1f6fd1') + C(120, 46, 15, '#e9e9e9') + body(112, 24, 140, 16, 8, '#f4f4f4') + C(120, 32, 5, '#aaa') + [160, 185, 210, 235].map(x => C(x, 32, 2.5, '#999')).join('') + T(165, 112, 'Tower Pro', 14) + T(165, 134, 'Micro Servo 9g  SG90', 12) + T(120, 188, 'brown GND · red VCC · orange signal', 9, '#cfd6e0', 'start')],
-  'L298N motor driver': ['', '12V GND 5V ENA IN1 IN2 IN3 IN4 ENB', (t, b) => board({ x: 40, w: 280, y: 6, h: 204, color: '#b3231c', parts: header(b.slice(3), 140, 300, 201, true, '#fff') + ['12V', 'GND', '5V'].map((l, i) => T(65 + i * 22, 188, l, 9)).join('') + F.sink(132, 20, 96, 58) + F.chip(140, 84, 80, 18, 'L298N') + F.screw(46, 62, 2, true) + F.screw(288, 62, 2, true) + F.txt(88, 80, 'OUT1', 9) + F.txt(88, 104, 'OUT2', 9) + F.txt(270, 80, 'OUT4', 9) + F.txt(270, 104, 'OUT3', 9) + F.screw(52, 148, 3, false) + F.cap(150, 130, 17) + F.cap(206, 130, 17) + F.chip(245, 122, 28, 20, '78M05') }), false],
+  'L298N motor driver': ['', '12V GND 5V ENA IN1 IN2 IN3 IN4 ENB', (t, b) => board({ x: 40, w: 280, y: 6, h: 204, color: '#b3231c', parts: header(b.slice(3), 140, 300, 201, true, '#fff') + ['12V', 'GND', '5V'].map((l, i) => T(65 + i * 22, 188, l, 9)).join('') + F.sink(132, 20, 96, 58) + F.chip(140, 84, 80, 18, 'L298N') + F.screw(46, 62, 2, true) + F.screw(288, 62, 2, true) + F.txt(88, 80, 'OUT1', 9) + F.txt(88, 104, 'OUT2', 9) + F.txt(270, 80, 'OUT4', 9) + F.txt(270, 104, 'OUT3', 9) + F.screw(52, 148, 3, false) + F.cap(150, 130, 17) + F.cap(206, 130, 17) + F.chip(245, 122, 28, 20, '78M05') })],
   'NEO-6M GPS': ['', 'VCC RX TX GND', (t, b) => board({ x: 30, w: 190, color: '#1a4f9e', bottom: b, parts: F.can(64, 55, 92, 88, 'u-blox NEO-6M') + F.xtal(165, 65, 'RTC') + C(182, 120, 14, 'url(#a-m)') + F.led(70, 160, '#2fd45a', 'PPS') }) + P('M188 80C240 60 225 110 250 100', '#222', 3) + F.patch(245, 55, 96)],
   '1-channel relay module 5V': ['', 'GND IN1 VCC', (t, b) => board({ x: 40, w: 280, color: '#1554a8', bottom: b, parts: F.relay(150, 62) + F.screw(286, 62, 3, true) + F.txt(262, 78, 'NC', 9) + F.txt(262, 100, 'COM', 9) + F.txt(262, 122, 'NO', 9) + F.chip(80, 80, 26, 18, 'J3Y') + F.led(90, 130, '#ff453a', 'PWR') })],
   'TP4056 charger module': ['', 'IN+ IN-', (t, b) => board({ y: 45, h: 130, color: '#1b4fb0', parts: F.usb(2, 95, 40, 30) + F.chip(120, 92, 50, 34, 'TP4056') + F.led(70, 58, '#ff453a', 'CHRG') + F.led(70, 140, '#2f7bff', 'FULL') + F.smd(200, 96) + F.smd(200, 118) + C(320, 62, 8, '#e3c56a') + F.txt(292, 66, 'OUT+', 8) + C(320, 92, 8, '#e3c56a') + F.txt(292, 96, 'B+', 8) + C(320, 126, 8, '#e3c56a') + F.txt(292, 130, 'B−', 8) + C(320, 156, 8, '#e3c56a') + F.txt(292, 160, 'OUT−', 8) + C(52, 62, 8, '#e3c56a') + F.txt(52, 82, 'IN+', 8) + C(52, 158, 8, '#e3c56a') + F.txt(52, 146, 'IN−', 8) })],
@@ -93,6 +93,30 @@ const D = {
 // where the board prints a different name from the bench pin: bench name -> printed name
 const AKA = { 'MT3608 boost module': { IN: 'VIN+', OUT: 'VOUT+', GND: 'VIN-' }, 'LM2596 buck module': { IN: 'IN+', OUT: 'OUT+', GND: 'IN-' }, 'TP4056 charger module': { 'BAT+': 'B+', GND: 'IN-' }, 'LCD 16×2 (parallel)': { GND: 'VSS' }, 'nRF24L01+': { CS: 'CSN' } };
 D['L298N motor driver'][0] = 'OUT1 OUT2 OUT3 OUT4'; D['TP4056 charger module'][0] = 'OUT+ B+ B- OUT-';
+// small sensors in a transistor case, flat side towards you
+for (const [n, pins] of [['DS18B20 temperature', 'GND DATA VCC'], ['TMP36 temperature module', 'VCC OUT GND'], ['LM35 temperature module', 'VCC OUT GND']]) D[n] = ['', pins, () => threeLeg({ name: n, pins: w(pins), kind: 'ic', look: 'to92' })];
+D['Sound sensor KY-038'] = ['', 'AO G + DO', (t, b) => board({ x: 80, w: 200, color: '#b3231c', bottom: b, parts: F.can(150, 34, 60, 44, 'MIC') + F.pot(105, 95) + F.chip(165, 100, 44, 26, 'LM393') + F.led(245, 100, '#ff453a', 'PWR') + F.led(245, 130, '#2fd45a', 'DO') })];
+D['LDR light module'] = ['', 'VCC GND DO AO', (t, b) => board({ x: 80, w: 200, color: '#1d4f9e', bottom: b, parts: C(180, 54, 20, '#e9c9a0') + P('M168 46h24M168 54h24M168 62h24', '#b3421c', 3) + F.pot(105, 95) + F.chip(165, 100, 44, 26, 'LM393') + F.led(245, 100, '#ff453a', 'PWR') + F.led(245, 130, '#2fd45a', 'DO') }), false];
+AKA['Sound sensor KY-038'] = { GND: 'G', VCC: '+' };
+// where each pin order was checked, and what can still differ on a real part
+const SRC = {
+  'ESP32 DevKit 38-pin': ['Espressif ESP32-DevKitC V4 guide'],
+  'HC-SR04 distance': ['Elecfreaks HC-SR04 datasheet'],
+  'MPU-6050 motion': ['Components101, MPU-6050 module page'],
+  'BMP280 pressure': ['Starting Electronics, GY-BMP280 pinout'],
+  'DHT22 temperature and humidity': ['Components101, DHT22 page', 'This is the bare sensor with four legs. A DHT22 on a small board has three pins, usually VCC, DATA, GND: read the letters on it.'],
+  'DS18B20 temperature': ['Components101, DS18B20 page', 'This is the bare sensor, flat side towards you. On a small three-pin board the order can be different: read the letters on it.'],
+  'TMP36 temperature module': ['Adafruit TMP36 page', 'This is the bare sensor, flat side towards you.'],
+  'LM35 temperature module': ['Components101, LM35 page', 'This is the bare sensor, flat side towards you.'],
+  'Sound sensor KY-038': ['Joy-IT KY-038 page', 'Some sellers use another order: read the letters on your board.'],
+  '1.3" OLED SH1106': ['DM-OLED13-637 datasheet', 'Some of these screens have GND and VCC the other way round. Read the letters before you connect power.'],
+  'SG90 servo': ['Kjell SG90 datasheet'],
+  'L298N motor driver': ['SunFounder L298N page', 'OUT1 and OUT2 are on the left edge, OUT4 and OUT3 on the right edge. Guides do not agree on which of the right two is which. If they are swapped, that motor only turns the other way.'],
+  'NEO-6M GPS': ['Components101, NEO-6MV2 page', 'Some boards use another order: read the letters on your board.'],
+  'TP4056 charger module': ['Components101, TP4056A page'],
+  '1N5819': ['onsemi 1N5819 datasheet'],
+  '2N2222': [null, 'The leg order is not the same on every 2N2222. PN2222A is E B C, but P2N2222A from onsemi is C B E. Look up the exact letters printed on yours.'],
+};
 for (const [n, like] of [['BMP180 pressure', 0], ['HC-SR04P 3.3V distance', 'HC-SR04 distance'], ]) if (like) D[n] = D[like];
 for (const [n, mark] of [['NEO-7M GPS', 'u-blox NEO-7M'], ['NEO-8M GPS', 'u-blox NEO-8M']]) D[n] = [D['NEO-6M GPS'][0], D['NEO-6M GPS'][1], (t, b) => D['NEO-6M GPS'][2](t, b).replace('u-blox NEO-6M', mark)];
 D['MG90S servo'] = [D['SG90 servo'][0], D['SG90 servo'][1], () => D['SG90 servo'][2]().replace('Micro Servo 9g  SG90', 'MG90S metal gear').replace(/#1f6fd1/g, '#24508f')];
@@ -265,7 +289,7 @@ function generic(d, t, b) {
   else if (/joystick/i.test(n)) parts = body(130, 55, 100, 100, 10, '#1b1d20') + C(180, 105, 34, '#2a2d33') + C(180, 105, 22, '#3a3f46');
   else if (/encoder/i.test(n)) parts = body(140, 68, 80, 74, 4, 'url(#a-m)') + C(180, 105, 24, '#8a929b') + C(180, 105, 16, 'url(#a-m)');
   else if (/RFID|NFC|RC522|RDM/.test(n)) parts = P('M60 55h150v100h-150zM72 67h126v76h-126z', '#c9a449', 3) + F.chip(245, 82, 44, 40, n.split(' ')[0]);
-  else if (/DS18B20 temperature|LM35|TMP36|Hall effect switch|SS49E/.test(n)) return threeLeg({ name: n, pins: d.pins.slice(0, 3), kind: 'ic', look: 'to92' });
+  else if (/Hall effect switch|SS49E/.test(n)) return threeLeg({ name: n, pins: d.pins.slice(0, 3), kind: 'ic', look: 'to92' });
   else if (/radio|LoRa|Bluetooth|BLE|WiFi|XBee|ZigBee|GSM|4G|NB-IoT|433|315|receiver|transmitter|ESP-/.test(n)) parts = F.can(80, 62, 110, 86, short(n).split(' ')[0]) + (/GSM|4G|NB-IoT/.test(n) ? F.usd(215, 70) + F.sma(300, 160) : /LoRa|XBee|433|315|radio|nRF/.test(n) ? F.sma(298, 92) + F.chip(220, 85, 40, 36, 'MCU') : F.ant(222, 60, 70)) + F.led(220, 140, '#4da3ff');
   else if (c === 'motors') parts = F.sink(130, 45, 100, 45) + F.chip(150, 105, 60, 34, n.split(' ')[0]) + F.screw(50, 68, 3, true) + F.cap(270, 110, 22);
   else if (c === 'power') parts = F.coil(160, 85, '470') + F.chip(92, 90, 36, 34, n.split(' ')[0]) + F.cap(245, 100, 20) + F.pot(62, 62) + F.screw(296, 75, 2, true);
@@ -275,7 +299,8 @@ function generic(d, t, b) {
 }
 
 /* which pins are along the top and bottom */
-function layout(d) {
+function layout(d) { return { ...rowsOf(d), src: SRC[d.name] }; }
+function rowsOf(d) {
   const det = D[d.name];
   if (det) return { top: w(det[0]), bottom: w(det[1]), checked: det[3] !== false, aka: AKA[d.name] };
   if (d.shape === 'dip') { const n = d.pins.length / 2; return { top: d.pins.slice(n).reverse(), bottom: d.pins.slice(0, n), checked: true, chip: true }; }

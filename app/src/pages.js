@@ -47,7 +47,7 @@ function partSheet(name) {
   if (!d) return sheet(`<h3>${esc(name)}</h3><p class="dim">Your own part. It is kept in your list but cannot be simulated.</p><div class="bar"><button class="primary" data-owns="${esc(name)}">Add one more</button><button data-close>Close</button></div>`);
   const l = ART.layout(d), row = (list, label, no) => list.length ? `<small>${label}</small><div class="pins${list.length > 10 ? ' tall' : ''}" style="--n:${list.length}">${list.map((p, i) => `<span>${l.chip ? `<i>${no(i)}</i>` : ''}${esc(p)}</span>`).join('')}</div>` : '';
   const n = d.pins.length;
-  sheet(`<h3>${esc(d.name)}</h3><p class="dim">${catName(d.cat)} · ${d.full ? 'full circuit maths' : 'simplified behaviour'}</p><div class="photo">${ART.draw(d)}</div><small>${l.checked ? 'Drawing of the common version of this part.' : 'General drawing: shape, size or pin order of your part may differ.'}</small>${d.note ? `<p style="margin-top:6px">${esc(d.note)}</p>` : ''}
+  sheet(`<h3>${esc(d.name)}</h3><p class="dim">${catName(d.cat)} · ${d.full ? 'full circuit maths' : 'simplified behaviour'}</p><div class="photo">${ART.draw(d)}</div><small>${l.checked ? 'Drawing of the common version of this part.' : 'General drawing: shape, size or pin order of your part may differ.'}${l.src?.[0] ? ` Pin order checked: ${esc(l.src[0])}.` : ''}</small>${l.src?.[1] ? `<p class="warn" style="margin-top:6px">${esc(l.src[1])}</p>` : ''}${d.note ? `<p style="margin-top:6px">${esc(d.note)}</p>` : ''}
     ${aboutCard(d)}<div class="card pincard"><h3>Pins</h3>${row(l.top, 'Top row, left to right', i => n - i)}${row(l.bottom, l.top.length ? 'Bottom row, left to right' : 'Left to right', i => i + 1)}${l.aka ? `<small>On the bench: ${Object.entries(l.aka).map(([a, b]) => esc(a + ' is ' + b)).join(', ')}.</small><br>` : ''}${d.check || d.shape !== 'two' ? '<small class="warn">Check these against your real part before wiring it.</small>' : ''}</div>
     <div class="bar acts"><button class="primary" data-place="${esc(d.name)}">Put on bench</button><button data-owns="${esc(d.name)}">I own this</button><button data-wants="${esc(d.name)}">I want this</button><button data-close>Close</button></div>`);
 }
@@ -99,13 +99,14 @@ function projectList() {
   const q = projQuery.trim().toLowerCase(), hit = s => s.toLowerCase().includes(q);
   if (q) {
     const f = folders().filter(x => hit(x.name)), own = newest(DB.saved.filter(c => hit(c.name) || (folderOf(c) && hit(folderOf(c).name)))), st = STARTERS.map((s, i) => [s, i]).filter(([s]) => hit(s.name) && !DB.hidden?.includes(s.name));
-    return f.map(folderRow).join('') + own.map(c => savedRow(c, true)).join('') + st.map(([s, i]) => projectRow(starterState(s), `data-starter="${i}"`)).join('') || '<p class="sub">No project has that name.</p>';
+    return f.map(folderRow).join('') + own.map(c => savedRow(c, true)).join('') + st.map(([s, i]) => projectRow(starterState(s), `data-starter="${i}"`)).join('') + LESSONS.map((l, i) => hit(l.name) ? lessonRow(l, i) : '').join('') || '<p class="sub">No project has that name.</p>';
   }
   const recent = newest(DB.saved).slice(0, 3), loose = newest(DB.saved.filter(c => !folderOf(c) && !recent.includes(c)));
   return `${recent.length ? '<p class="sub">Recent</p>' + recent.map(c => savedRow(c, true)).join('') : ''}
   <div class="head folders"><p class="sub">Folders</p><button data-newfolder>+ New folder</button></div>
   ${folders().length ? folders().map(folderRow).join('') : '<p class="dim" style="margin:0 6px 14px">Make a folder, then choose it when you save.</p>'}
   ${loose.length ? '<p class="sub">Not in a folder</p>' + loose.map(c => savedRow(c)).join('') : ''}
+  <p class="sub">Lessons</p>${LESSONS.map(lessonRow).join('')}
   <p class="sub">Starters</p>${STARTERS.map((s, i) => DB.hidden?.includes(s.name) ? '' : projectRow(starterState(s), `data-starter="${i}"`, `<button data-hide="${i}" class="bin" aria-label="Remove">${svgIcon('bin')}</button>`)).join('')}
   ${DB.hidden?.length ? '<div class="bar"><button data-unhide>Bring back starters</button></div>' : ''}`;
 }
@@ -159,7 +160,7 @@ function tool(id) {
 function restored(text) {
   let d = null; try { d = JSON.parse(text); } catch (e) { /* reported below */ }
   if (!validDB(d)) return toast('That file is not a Workbench backup. Nothing was changed.');
-  sheet(`<h3>Restore this backup?</h3><p>It has ${d.saved.length} saved circuit(s) and ${Object.keys(d.owned).length} owned part(s). It replaces what is in the app now.</p><div class="bar"><button class="primary" id="yes">Replace</button><button data-close>Cancel</button></div>`, { yes: () => { DB = d; DB.manual = true; folderOpen = null; store(); undo = []; powered = false; sim = null; closeSheet(); render(); toast('Backup restored.'); } });
+  sheet(`<h3>Restore this backup?</h3><p>It has ${d.saved.length} saved circuit(s) and ${Object.keys(d.owned).length} owned part(s). It replaces what is in the app now.</p><div class="bar"><button class="primary" id="yes">Replace</button><button data-close>Cancel</button></div>`, { yes: () => { DB = d; DB.manual = true; folderOpen = null; store(); undo = []; powered = false; sim = null; lesson = null; closeSheet(); render(); toast('Backup restored.'); } });
 }
 
 /* ---------- shell ---------- */
@@ -198,7 +199,7 @@ function closeSheet() {
 let toastTimer;
 function toast(t) { $('#toast')?.remove(); document.body.insertAdjacentHTML('beforeend', `<div id="toast" class="blur">${esc(t)}</div>`); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast')?.remove(), 2600); }
 function go(p) { arranging = null; if (p === page) { if (p === 'parts') { cat = null; query = ''; render(); } if (p === 'projects' && folderOpen !== null) { folderOpen = null; render(); } return; } folderOpen = null; projQuery = ''; page = p; sel = mode = guide = null; pending = highlight = []; closeSheet(); render(); }
-function loadCircuit(c) { snap(); DB.cur = clone(c); DB.cur.base = content(DB.cur); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; sel = mode = guide = null; pending = highlight = []; page = 'bench'; movePill(0); store(); render(); fit(); }
+function loadCircuit(c) { snap(); DB.cur = clone(c); DB.cur.base = content(DB.cur); DB.cur.uid = newId(); ampPart = null; ohmPair = []; powered = false; sim = null; burnt = probe = null; sel = mode = guide = lesson = null; pending = highlight = []; page = 'bench'; movePill(0); store(); render(); fit(); }
 function useGuide(step) { const all = buildSteps(); if (!all.length) return toast('Put something on the bench first.'); guide = Math.min(all.length - 1, Math.max(0, step)); highlight = all[guide].pins; powered = false; sim = null; sel = mode = null; page = 'bench'; movePill(0); render(); }
 
 document.addEventListener('click', e => {
@@ -243,7 +244,7 @@ document.addEventListener('click', e => {
   if ('mode' in d) { mode = mode === d.mode ? null : d.mode; sel = guide = null; pending = highlight = []; return render(); }
   if ('cancel' in d) { mode = sel = guide = null; pending = highlight = []; return render(); }
   if ('power' in d) { sel = null; return setPower(!powered); }
-  if ('undo' in d) { if (!undo.length) return toast('Nothing to undo.'); const now = DB.cur; DB.cur = JSON.parse(undo.pop()); if (DB.cur.uid === now.uid) { DB.cur.name = now.name; DB.cur.origin = now.origin; DB.cur.base = now.base; } ampPart = null; ohmPair = []; sel = mode = null; pending = []; burnt = null; changed(); return render(); }
+  if ('undo' in d) { if (!undo.length) return toast('Nothing to undo.'); const now = DB.cur; DB.cur = JSON.parse(undo.pop()); if (DB.cur.uid === now.uid) { DB.cur.name = now.name; DB.cur.origin = now.origin; DB.cur.base = now.base; } else lesson = null; ampPart = null; ohmPair = []; sel = mode = null; pending = []; burnt = null; changed(); return render(); }
   if ('fit' in d) return fit();
   if ('unprobe' in d) { meterKind === 'V' ? probe = null : meterKind === 'A' ? ampPart = null : ohmPair = []; return drawLive(); }
   if ('del' in d) { snap(); if (sel.wire !== undefined) { const [w] = DB.cur.wires.splice(sel.wire, 1); if (!DB.cur.wires.some(x => wireKey(x) === wireKey(w))) delete DB.cur.colours?.[wireKey(w)]; } else { const p = partById(sel.part), mine = new Set(BYID[p.part].shape === 'mod' ? pinsOf(p) : []); DB.cur.wires = DB.cur.wires.filter(w => !w.some(x => mine.has(x))); DB.cur.parts = DB.cur.parts.filter(q => q !== p); } sel = null; burnt = null; probe = null; ampPart = null; ohmPair = []; changed(); return render(); }
@@ -276,6 +277,7 @@ document.addEventListener('change', e => {
 function back() {
   if ($('#sheet')) { closeSheet(); return true; }
   if (mode || sel || guide !== null) { mode = sel = guide = null; pending = highlight = []; render(); return true; }
+  if (lesson && page === 'bench') { endLesson(); return true; }
   if (arranging !== null && page === 'tools') { arranging = arranging === '' ? null : ''; render(); return true; }
   if (cat && page === 'parts') { cat = null; render(); return true; }
   if (folderOpen !== null && page === 'projects') { folderOpen = null; render(); return true; }

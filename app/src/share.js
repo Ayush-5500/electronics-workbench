@@ -5,6 +5,7 @@ function shareLists() {
     ['Parts', Object.entries(needs(DB.cur)).map(([k, n]) => `${n} × ${needLabel(k)}`)],
     ['Where the parts go', steps.filter(s => s.part !== undefined && placed(s)).map(s => s.text)],
     ['Connections', steps.filter(s => s.wire !== undefined).map(s => s.text)],
+    ...DB.cur.parts.filter(p => p.state.prog).map(p => ['Program', progLines(p.state.prog)]),
   ].filter(x => x[1].length);
 }
 const shareText = () => [DB.cur.name, ...shareLists().map(([h, list]) => h + '\n' + list.map(x => '• ' + x).join('\n'))].join('\n\n');
